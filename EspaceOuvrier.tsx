@@ -1,3 +1,4 @@
+import { setAuthToken } from "./client/src/lib/queryClient";
 import WorkerScanner from "./client/src/components/WorkerScanner";
 
 import { useState } from "react";
@@ -49,6 +50,9 @@ export default function EspaceOuvrier() {
   const [jeton, setJeton] = useState("");
   const [erreur, setErreur] = useState("");
   const [chargement, setChargement] = useState(false);
+  const [needsAdminLogin, setNeedsAdminLogin] = useState(false);
+  const [adminUsername, setAdminUsername] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
   const [vue, setVue] = useState<"accueil" | "chat">("accueil");
 
   const [appartenances, setAppartenances] = useState<Membership[]>([]);
@@ -67,6 +71,11 @@ export default function EspaceOuvrier() {
     });
 
     const resultat = await reponse.json();
+
+      if (resultat.requiresAdminLogin) {
+        setNeedsAdminLogin(true);
+        return;
+      }
 
     if (!reponse.ok) {
       throw new Error(resultat.message || "Impossible de charger les annonces.");
@@ -155,6 +164,40 @@ export default function EspaceOuvrier() {
     } catch (error) {
       setErreur(
         error instanceof Error ? error.message : "Une erreur est survenue."
+      );
+    } finally {
+      setChargement(false);
+    }
+  }
+
+  async function seConnecterAdmin(e: FormEvent) {
+    e.preventDefault();
+    setErreur("");
+    setChargement(true);
+
+    try {
+      const reponse = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: adminUsername,
+          password: adminPassword,
+        }),
+      });
+
+      const resultat = await reponse.json();
+
+      if (!reponse.ok) {
+        throw new Error(resultat.message || "Identifiants administrateur incorrects.");
+      }
+
+      setAuthToken(resultat.token);
+      window.location.hash = "#/admin";
+    } catch (error) {
+      setErreur(
+        error instanceof Error
+          ? error.message
+          : "Erreur lors de la connexion administrateur."
       );
     } finally {
       setChargement(false);
@@ -361,7 +404,7 @@ export default function EspaceOuvrier() {
                 <select
                   value={departement}
                   onChange={(e) => setDepartement(e.target.value)}
-                  required
+                  
                   className="w-full rounded-lg border bg-white p-3"
                 >
                   <option value="">Choisir un département</option>
@@ -379,6 +422,51 @@ export default function EspaceOuvrier() {
                   {erreur}
                 </p>
               )}
+
+              {needsAdminLogin && (
+              <div className="rounded-xl border border-orange-200 bg-orange-50 p-4">
+                <h3 className="mb-3 font-bold text-orange-700">
+                  Deuxième authentification administrateur
+                </h3>
+
+                <form onSubmit={seConnecterAdmin} className="space-y-3">
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">
+                      Identifiant administrateur
+                    </label>
+                    <input
+                      value={adminUsername}
+                      onChange={(e) => setAdminUsername(e.target.value)}
+                      required
+                      className="w-full rounded-lg border p-3"
+                      placeholder="Identifiant administrateur"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-sm font-medium">
+                      Mot de passe administrateur
+                    </label>
+                    <input
+                      type="password"
+                      value={adminPassword}
+                      onChange={(e) => setAdminPassword(e.target.value)}
+                      required
+                      className="w-full rounded-lg border p-3"
+                      placeholder="Mot de passe administrateur"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={chargement}
+                    className="w-full rounded-lg bg-orange-600 p-3 font-bold text-white"
+                  >
+                    Accéder à l’administration
+                  </button>
+                </form>
+              </div>
+            )}
 
               <button
                 type="submit"
