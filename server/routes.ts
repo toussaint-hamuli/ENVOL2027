@@ -177,10 +177,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     return res.status(401).json({ message: "Numero, departement ou code incorrect." });
   }
 
-  if (!worker.account_enabled) {
-    return res.status(403).json({ message: "Ton compte n'est pas encore valide par ton chef." });
-  }
-
   if (!verifyPassword(String(motDePasse), worker.password_hash)) {
     return res.status(401).json({ message: "Numero, departement ou code incorrect." });
   }
@@ -228,9 +224,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
     if (!worker || !worker.password_hash) {
       return res.status(401).json({ message: "Téléphone ou mot de passe incorrect." });
-    }
-    if (!worker.account_enabled) {
-      return res.status(403).json({ message: "Ton compte n'est pas encore activé par l'administration." });
     }
     if (!verifyPassword(String(password), worker.password_hash)) {
       return res.status(401).json({ message: "Téléphone ou mot de passe incorrect." });
