@@ -430,7 +430,7 @@ export default function EspaceOuvrier() {
                   Deuxième authentification administrateur
                 </h3>
 
-                <form onSubmit={seConnecterAdmin} className="space-y-3">
+                <div className="space-y-3">
                   <div>
                     <label className="mb-1 block text-sm font-medium">
                       Identifiant administrateur
@@ -459,13 +459,13 @@ export default function EspaceOuvrier() {
                   </div>
 
                   <button
-                    type="submit"
+                    type="button" onClick={(e) => seConnecterAdmin(e)}
                     disabled={chargement}
                     className="w-full rounded-lg bg-orange-600 p-3 font-bold text-white"
                   >
                     Accéder à l’administration
                   </button>
-                </form>
+                </div>
               </div>
             )}
 
