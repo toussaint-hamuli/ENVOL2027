@@ -1,0 +1,1225 @@
+import type { Express, Request, Response, NextFunction } from "express";
+import express from "express";
+import type { Server } from "node:http";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import ExcelJS from "exceljs";
+import QRCode from "qrcode";
+import { z } from "zod";
+import { storage } from "./storage";
+import { seedIfEmpty } from "./seed";
+import {
+  insertAnnouncementSchema, insertActivitySchema, insertSuggestionSchema,
+  insertWorkerSchema, insertContributionSchema, insertParticipantSchema,
+} from "@shared/schema";
+
+// ---------- Security helpers ----------
+const SECRET = process.env.APP_SECRET || crypto.randomBytes(32).toString("hex");
+
+export function hashPassword(pw: string) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(pw, salt, 64).toString("hex");
+  return `scrypt$${salt}$${hash}`;
+}
+function verifyPassword(pw: string, stored: string) {
+  const [, salt, hash] = stored.split("$");
+  const test = crypto.scryptSync(pw, salt, 64);
+  return crypto.timingSafeEqual(test, Buffer.from(hash, "hex"));
+}
+
+// Session tokens kept in memory, sent via Authorization header (no cookies => not exposed to CSRF).
+const sessions = new Map<string, { adminId: number; username: string; exp: number }>();
+const SESSION_TTL = 1000 * 60 * 60 * 8;
+
+function requireAdmin(req: Request, res: Response, next: NextFunction) {
+  const h = req.headers.authorization || "";
+  const token = h.startsWith("Bearer ") ? h.slice(7) : (typeof req.query.token === "string" ? req.query.token : "");
+  const s = token && sessions.get(token);
+  if (!s || s.exp < Date.now()) {
+    if (token) sessions.delete(token);
+    return res.status(401).json({ message: "Session expirée, reconnectez-vous." });
+  }
+  (req as any).admin = s;
+  next();
+}
+
+// Login brute-force throttle (in memory only)
+const loginAttempts = new Map<string, { n: number; until: number }>();
+
+// Simple math captcha, signed with HMAC (stateless)
+function makeCaptcha() {
+  const a = 2 + Math.floor(Math.random() * 8);
+  const b = 1 + Math.floor(Math.random() * 9);
+  const exp = Date.now() + 10 * 60 * 1000;
+  const sig = crypto.createHmac("sha256", SECRET).update(`${a + b}.${exp}`).digest("hex");
+  return { question: `Combien font ${a} + ${b} ?`, token: `${exp}.${sig}` };
+}
+const usedCaptchas = new Set<string>();
+function checkCaptcha(token: string, answer: string) {
+  const [expStr, sig] = token.split(".");
+  const exp = Number(expStr);
+  if (!exp || exp < Date.now() || usedCaptchas.has(token)) return false;
+  const expected = crypto.createHmac("sha256", SECRET).update(`${answer.trim()}.${exp}`).digest("hex");
+  const ok = sig?.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+  if (ok) { usedCaptchas.add(token); setTimeout(() => usedCaptchas.delete(token), 11 * 60 * 1000); }
+  return ok;
+}
+
+// Anti-spam: 1 suggestion / 5 min per browser.
+// The browser sends a random per-device id (x-client-id). We only keep a salted SHA-256
+// of it in RAM for 5 minutes. No IP address is ever read or stored for suggestions.
+const SUGG_WINDOW = 5 * 60 * 1000;
+const suggLimiter = new Map<string, number>();
+function clientKey(req: Request) {
+  const id = String(req.headers["x-client-id"] || "") + "|" + String(req.headers["user-agent"] || "");
+  return crypto.createHmac("sha256", SECRET).update(id).digest("hex");
+}
+
+const zErr = (e: z.ZodError) => ({ message: e.issues[0]?.message || "Données invalides", issues: e.issues });
+
+// ---------- Uploads ----------
+const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || "uploads");
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
+  seedIfEmpty(hashPassword);
+
+  app.use("/api/uploads", express.static(UPLOAD_DIR, { maxAge: "30d", immutable: true }));
+
+  // ---------- Public ----------
+  app.get("/api/public/site", (_req, res) => {
+    res.json({ settings: storage.getSettings(), slides: storage.listSlides() });
+  });
+  app.get("/api/public/announcements", (_req, res) => res.json(storage.listAnnouncements(false)));
+  app.get("/api/public/activities", (_req, res) => res.json(storage.listActivities(false)));
+  app.get("/api/public/suggestions", (_req, res) => {
+    const list = storage.listSuggestions("approved").map(({ status, ...s }) => s);
+    res.json({ items: list, total: list.length, goal: storage.getSettings().suggestionGoal || 100 });
+  });
+  app.get("/api/public/captcha", (_req, res) => res.json(makeCaptcha()));
+
+  app.post("/api/public/suggestions", (req, res) => {
+    const parsed = insertSuggestionSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json(zErr(parsed.error));
+    const key = clientKey(req);
+    const last = suggLimiter.get(key);
+    if (last && Date.now() - last < SUGG_WINDOW) {
+      const wait = Math.ceil((SUGG_WINDOW - (Date.now() - last)) / 60000);
+      return res.status(429).json({ message: `Merci ! Patientez encore ${wait} min avant d'envoyer une autre suggestion.` });
+    }
+    if (!checkCaptcha(parsed.data.captchaToken, parsed.data.captchaAnswer)) {
+      return res.status(400).json({ message: "Réponse anti-robot incorrecte ou expirée. Réessayez." });
+    }
+    storage.createSuggestion(parsed.data.content, parsed.data.category);
+    suggLimiter.set(key, Date.now());
+    setTimeout(() => suggLimiter.delete(key), SUGG_WINDOW);
+    res.status(201).json({ ok: true });
+  });
+
+  app.post("/api/public/suggestions/:id/like", (req, res) => {
+    const delta = req.body?.undo ? -1 : 1;
+    const s = storage.likeSuggestion(Number(req.params.id), delta);
+    if (!s || s.status !== "approved") return res.status(404).json({ message: "Suggestion introuvable" });
+    res.json({ id: s.id, likes: s.likes });
+  });
+
+  // ---------- Espace ouvrier ----------
+
+  const workerSessions = new Map<string, { workerId: number; nom: string; departments: any[]; exp: number }>();
+
+  function requireWorker(req: Request, res: Response, next: NextFunction) {
+    const h = req.headers.authorization || "";
+    const token = h.startsWith("Bearer ") ? h.slice(7) : "";
+    const session = token ? workerSessions.get(token) : undefined;
+    if (!session || session.exp < Date.now()) {
+      if (token) workerSessions.delete(token);
+      return res.status(401).json({ message: "Session expirée. Reconnecte-toi." });
+    }
+    (req as any).worker = { id: session.workerId, nom: session.nom, departments: session.departments ?? [] };
+    next();
+  }
+
+  // Connexion ouvrier : numero WhatsApp + departement + code prive
+  app.post("/api/ouvriers/connexion", (req, res) => {
+    const { telephone = "", motDePasse = "", departement = "" } = req.body || {};
+    const worker: any = storage.findWorkerByWhatsappAndDepartment(
+      String(telephone).trim(),
+      String(departement).trim()
+    );
+    if (!worker || !worker.password_hash) {
+      return res.status(401).json({ message: "Numero, departement ou code incorrect." });
+    }
+    if (!worker.account_enabled) {
+      return res.status(403).json({ message: "Ton compte n'est pas encore valide par ton chef." });
+    }
+    if (!verifyPassword(String(motDePasse), worker.password_hash)) {
+      return res.status(401).json({ message: "Numero, departement ou code incorrect." });
+    }
+    const departments = storage.getWorkerDepartments(worker.id);
+    const token = crypto.randomBytes(24).toString("hex");
+    workerSessions.set(token, {
+      workerId: worker.id,
+      nom: worker.nom,
+      departments,
+      exp: Date.now() + SESSION_TTL,
+    });
+    res.json({
+      token,
+      ouvrier: {
+        id: worker.id,
+        nom: worker.nom,
+        whatsapp: worker.whatsapp,
+        departement: worker.departement,
+      },
+    });
+  });
+
+  // Profil de l'ouvrier connecte
+  app.get("/api/ouvriers/profil", requireWorker, (req, res) => {
+    const w = (req as any).worker;
+    res.json({
+      ouvrier: { id: w.workerId, nom: w.nom },
+      departements: w.departments,
+    });
+  });
+
+  // Deconnexion
+  app.post("/api/ouvriers/deconnexion", (req, res) => {
+    const token = String(req.headers.authorization || "").replace("Bearer ", "");
+    workerSessions.delete(token);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/worker/login", (req, res) => {
+    const { whatsapp = "", password = "" } = req.body || {};
+    const worker: any = storage.getWorkerByWhatsapp(String(whatsapp).trim());
+
+    if (!worker || !worker.password_hash) {
+      return res.status(401).json({ message: "Téléphone ou mot de passe incorrect." });
+    }
+    if (!worker.account_enabled) {
+      return res.status(403).json({ message: "Ton compte n'est pas encore activé par l'administration." });
+    }
+    if (!verifyPassword(String(password), worker.password_hash)) {
+      return res.status(401).json({ message: "Téléphone ou mot de passe incorrect." });
+    }
+
+    const departments = storage.getWorkerDepartments(worker.id);
+    const token = crypto.randomBytes(24).toString("hex");
+    workerSessions.set(token, {
+      workerId: worker.id,
+      nom: worker.nom,
+      departments,
+      exp: Date.now() + SESSION_TTL,
+    });
+
+    res.json({
+      token,
+      worker: {
+        id: worker.id,
+        nom: worker.nom,
+        whatsapp: worker.whatsapp,
+        departement: worker.departement,
+      },
+      departments,
+    });
+  });
+
+  app.post("/api/worker/login-code", (req, res) => {
+    const { nom = "", departement = "", code = "" } = req.body || {};
+
+    const worker: any = storage.findWorkerByLogin(
+      String(nom).trim(),
+      String(departement).trim()
+    );
+
+    if (!worker || !worker.password_hash) {
+      return res.status(401).json({
+        message: "Nom, département ou code incorrect.",
+      });
+    }
+
+    if (!worker.account_enabled) {
+      return res.status(403).json({
+        message: "Ton compte n'est pas encore activé par l'administration.",
+      });
+    }
+
+    if (!verifyPassword(String(code), worker.password_hash)) {
+      return res.status(401).json({
+        message: "Nom, département ou code incorrect.",
+      });
+    }
+
+    const departments = storage.getWorkerDepartments(worker.id);
+
+    const isChefAccount = departments.some(
+      (d: any) =>
+        (d.chief_position && String(d.chief_position).trim() !== "") ||
+        String(d.role || "").toLowerCase().includes("chef")
+    );
+
+    if (!isChefAccount) {
+      return res.status(403).json({
+        message: "Accès réservé aux chefs de département.",
+      });
+    }
+
+    const token = crypto.randomBytes(24).toString("hex");
+    workerSessions.set(token, {
+      workerId: worker.id,
+      nom: worker.nom,
+      departments,
+      exp: Date.now() + SESSION_TTL,
+    });
+
+    return res.json({
+      token,
+      isChef: true,
+      worker: {
+        id: worker.id,
+        nom: worker.nom,
+        whatsapp: worker.whatsapp,
+        departement: worker.departement,
+      },
+      departments,
+    });
+  });
+
+  const isChef = (departments: any[]) =>
+    departments.some(
+      (d) =>
+        (d.chief_position && String(d.chief_position).trim() !== "") ||
+        String(d.role || "").toLowerCase().includes("chef")
+    );
+
+  app.get("/api/worker/team", requireWorker, (req, res) => {
+    const departments = (req as any).worker.departments;
+    if (!isChef(departments)) {
+      return res.status(403).json({ message: "Accès réservé aux chefs de département." });
+    }
+    const out = departments
+      .filter((d: any) => isChef([d]))
+      .flatMap((d: any) =>
+        storage.listDepartmentWorkers(d.name).map((w: any) => ({
+          ...w,
+          departmentName: d.name,
+        }))
+      );
+    res.json(out);
+  });
+
+  app.post("/api/worker/team/add", requireWorker, (req, res) => {
+    const departments = (req as any).worker.departments;
+
+    const chefDepartments = departments.filter(
+      (d: any) =>
+        (d.chief_position && String(d.chief_position).trim() !== "") ||
+        String(d.role || "").toLowerCase().includes("chef")
+    );
+
+    if (chefDepartments.length === 0) {
+      return res.status(403).json({
+        message: "Accès réservé aux chefs de département.",
+      });
+    }
+
+    const nom = String(req.body?.nom || "").trim();
+    const whatsapp = String(req.body?.whatsapp || "").trim();
+
+    if (nom.length < 3) {
+      return res.status(400).json({
+        message: "Entre le nom complet de l'ouvrier.",
+      });
+    }
+
+    const departmentName = chefDepartments[0].name;
+    const worker = storage.createManualWorker({
+      nom,
+      whatsapp,
+      departement: departmentName,
+    });
+
+    return res.status(201).json({
+      message: "Ouvrier ajouté à la liste.",
+      worker,
+    });
+  });
+
+  app.get(
+    "/api/worker/appel/export",
+    requireWorker,
+    async (req, res, next) => {
+      try {
+        const departments = (req as any).worker.departments;
+
+        const chefDepartments = departments.filter(
+          (d: any) =>
+            (d.chief_position && String(d.chief_position).trim() !== "") ||
+            String(d.role || "").toLowerCase().includes("chef")
+        );
+
+        if (chefDepartments.length === 0) {
+          return res.status(403).json({
+            message: "Accès réservé aux chefs de département.",
+          });
+        }
+
+        const departmentName = chefDepartments[0].name;
+        const workers = storage.listDepartmentWorkers(departmentName);
+
+        const checked = String(req.query.checked || "")
+          .split(",")
+          .map((value) => Number(value))
+          .filter((value) => Number.isSafeInteger(value) && value > 0);
+
+        const presentIds = new Set(checked);
+        const worker = (req as any).worker;
+        const generatedAt = Date.now();
+
+        const wb = new ExcelJS.Workbook();
+        wb.creator = "ENVOL 2027";
+        wb.created = new Date(generatedAt);
+
+        const ws = wb.addWorksheet("Appel des ouvriers");
+        ws.columns = [
+          { width: 7 },
+          { width: 30 },
+          { width: 22 },
+          { width: 24 },
+          { width: 20 },
+          { width: 22 },
+        ];
+
+        const headings = [
+          "JEUNESSE AU SEUIL DE LA VIE",
+          "ÉGLISE GLOIRE DE DIEU",
+          "ENVOL 2027 — Prendre son envol",
+          "FICHE D'APPEL DES OUVRIERS",
+          "Département : " + departmentName,
+          "Appel effectué par : " + worker.nom,
+          "Date de l'appel : " + new Intl.DateTimeFormat("fr-FR", {
+            timeZone: "Africa/Lubumbashi",
+            dateStyle: "full",
+            timeStyle: "short",
+          }).format(new Date(generatedAt)) + " CAT (UTC+2)",
+          "Ouvriers cochés présents : " + checked.length
+            + " / " + workers.length,
+        ];
+
+        headings.forEach((text, index) => {
+          const rowNumber = index + 1;
+          ws.mergeCells(rowNumber, 1, rowNumber, 6);
+          const cell = ws.getCell(rowNumber, 1);
+          cell.value = text;
+          cell.font = {
+            name: "Calibri",
+            size: rowNumber === 4 ? 16 : 12,
+            bold: rowNumber <= 4 || rowNumber === 8,
+            color: { argb: "FF0A1931" },
+          };
+          cell.alignment = {
+            vertical: "middle",
+            horizontal: rowNumber <= 4 ? "center" : "left",
+            wrapText: true,
+          };
+          ws.getRow(rowNumber).height = 26;
+        });
+
+        ws.addRow([]);
+        const header = ws.addRow([
+          "N°", "Nom complet", "WhatsApp", "Département",
+          "Statut", "Présent à l'appel",
+        ]);
+        header.height = 30;
+        header.eachCell((cell) => {
+          cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+          cell.fill = {
+            type: "pattern",
+            pattern: "solid",
+            fgColor: { argb: "FF0A1931" },
+          };
+          cell.alignment = { vertical: "middle", wrapText: true };
+        });
+
+        workers.forEach((w, index) => {
+          const line = ws.addRow([
+            index + 1,
+            String(w.nom || ""),
+            String(w.whatsapp || ""),
+            String(w.departement || departmentName),
+            String(w.statut || ""),
+            presentIds.has(Number(w.id)) ? "Oui" : "Non",
+          ]);
+          line.alignment = { vertical: "top", wrapText: true };
+
+          if (index % 2 === 1) {
+            line.eachCell((cell) => {
+              cell.fill = {
+                type: "pattern",
+                pattern: "solid",
+                fgColor: { argb: "FFF1F5F9" },
+              };
+            });
+          }
+        });
+
+        ws.views = [{ state: "frozen", ySplit: 10 }];
+        ws.autoFilter = {
+          from: { row: 10, column: 1 },
+          to: { row: Math.max(10, ws.rowCount), column: 6 },
+        };
+        ws.pageSetup = {
+          orientation: "portrait",
+          paperSize: 9,
+          fitToPage: true,
+          fitToWidth: 1,
+          fitToHeight: 0,
+          printTitlesRow: "1:10",
+        };
+
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader(
+          "Content-Type",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+        res.setHeader(
+          "Content-Disposition",
+          'attachment; filename="appel-ouvriers-' +
+            encodeURIComponent(departmentName) + '.xlsx"'
+        );
+        await wb.xlsx.write(res);
+        res.end();
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  app.post("/api/worker/reject/:id", requireWorker, (req, res) => {
+    const departments = (req as any).worker.departments;
+    if (!isChef(departments)) {
+      return res.status(403).json({ message: "Acces reserve aux chefs." });
+    }
+    const target = departments
+      .filter((d: any) => isChef([d]))
+      .flatMap((d: any) => storage.listDepartmentWorkers(d.name))
+      .find((w: any) => w.id === Number(req.params.id));
+    if (!target) {
+      return res.status(404).json({ message: "Ouvrier introuvable dans ton departement." });
+    }
+    storage.rejectWorker(target.id);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/worker/confirm/:id", requireWorker, (req, res) => {
+    const departments = (req as any).worker.departments;
+    if (!isChef(departments)) {
+      return res.status(403).json({ message: "Accès réservé aux chefs de département." });
+    }
+    const target = departments
+      .filter((d: any) => isChef([d]))
+      .flatMap((d: any) => storage.listDepartmentWorkers(d.name))
+      .find((w: any) => w.id === Number(req.params.id));
+    if (!target) {
+      return res.status(404).json({ message: "Ouvrier introuvable dans ton département." });
+    }
+    storage.confirmWorker(target.id);
+    res.json({ ok: true });
+  });
+
+  app.get("/api/worker/messages", requireWorker, (_req, res) => {
+    res.json(storage.listChatMessages());
+  });
+
+  app.post("/api/worker/messages", requireWorker, (req, res) => {
+    const content = String((req.body || {}).content || "").trim();
+    if (!content) {
+      return res.status(400).json({ message: "Le message est vide." });
+    }
+    const worker = (req as any).worker;
+    storage.addChatMessage(worker.id, worker.nom, content);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/public/workers", (req, res) => {
+    const parsed = insertWorkerSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json(zErr(parsed.error));
+    storage.createWorker(parsed.data);
+    res.status(201).json({ ok: true });
+  });
+  app.post("/api/public/contributions", (req, res) => {
+    const parsed = insertContributionSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json(zErr(parsed.error));
+    storage.createContribution(parsed.data);
+    res.status(201).json({ ok: true });
+  });
+
+  // ---------- Auth ----------
+  app.post("/api/auth/login", (req, res) => {
+    const { username = "", password = "" } = req.body || {};
+    const k = String(username).toLowerCase();
+    const att = loginAttempts.get(k);
+    if (att && att.until > Date.now()) return res.status(429).json({ message: "Trop de tentatives. Réessayez dans 10 minutes." });
+    const admin = storage.getAdminByUsername(String(username));
+    if (!admin || !verifyPassword(String(password), admin.passwordHash)) {
+      const n = (att?.n || 0) + 1;
+      loginAttempts.set(k, { n, until: n >= 5 ? Date.now() + 10 * 60 * 1000 : 0 });
+      return res.status(401).json({ message: "Identifiant ou mot de passe incorrect." });
+    }
+    loginAttempts.delete(k);
+    const token = crypto.randomBytes(32).toString("hex");
+    sessions.set(token, { adminId: admin.id, username: admin.username, exp: Date.now() + SESSION_TTL });
+    res.json({ token, username: admin.username });
+  });
+  app.post("/api/auth/logout", requireAdmin, (req, res) => {
+    const h = req.headers.authorization || "";
+    sessions.delete(h.slice(7));
+    res.json({ ok: true });
+  });
+  app.post("/api/admin/password", requireAdmin, (req, res) => {
+    const { current = "", next = "" } = req.body || {};
+    const s = (req as any).admin;
+    const admin = storage.getAdminByUsername(s.username)!;
+    if (!verifyPassword(String(current), admin.passwordHash)) return res.status(400).json({ message: "Mot de passe actuel incorrect." });
+    if (String(next).length < 8) return res.status(400).json({ message: "8 caractères minimum." });
+    storage.updateAdminPassword(admin.id, hashPassword(String(next)));
+    res.json({ ok: true });
+  });
+
+  // ---------- Admin ----------
+  app.use("/api/admin", requireAdmin);
+  app.get("/api/admin/stats", (_req, res) => res.json(storage.stats()));
+
+  // Upload (client already resized + converted to WebP)
+  app.post("/api/admin/upload", (req, res) => {
+    const { dataUrl } = req.body || {};
+    const m = /^data:image\/(webp|jpeg|png);base64,(.+)$/.exec(String(dataUrl || ""));
+    if (!m) return res.status(400).json({ message: "Format d'image non supporté" });
+    const buf = Buffer.from(m[2], "base64");
+    if (buf.length > 3 * 1024 * 1024) return res.status(400).json({ message: "Image trop lourde (3 Mo max après compression)" });
+    const name = `${Date.now()}-${crypto.randomBytes(4).toString("hex")}.${m[1] === "jpeg" ? "jpg" : m[1]}`;
+    fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
+    res.json({ url: `/api/uploads/${name}` });
+  });
+
+  // Settings
+  app.get("/api/admin/settings", (_req, res) => res.json(storage.getSettings()));
+  app.patch("/api/admin/settings", (req, res) => {
+    const body = req.body || {};
+    if (typeof body !== "object") return res.status(400).json({ message: "Données invalides" });
+    res.json(storage.setSettings(body));
+  });
+
+  // Slides
+  app.get("/api/admin/slides", (_req, res) => res.json(storage.listSlides()));
+  app.post("/api/admin/slides", (req, res) => {
+    const list = storage.listSlides();
+    if (list.length >= 5) return res.status(400).json({ message: "Maximum 5 images dans le slider." });
+    const image = String(req.body?.image || "");
+    if (!image) return res.status(400).json({ message: "Image requise" });
+    res.status(201).json(storage.addSlide(image, list.length));
+  });
+  app.patch("/api/admin/slides/:id", (req, res) => res.json(storage.updateSlide(Number(req.params.id), String(req.body?.image || ""))));
+  app.delete("/api/admin/slides/:id", (req, res) => { storage.deleteSlide(Number(req.params.id)); res.json({ ok: true }); });
+
+  // Announcements
+  app.get("/api/admin/announcements", (_req, res) => res.json(storage.listAnnouncements(true)));
+  app.post("/api/admin/announcements", (req, res) => {
+    const p = insertAnnouncementSchema.safeParse(req.body);
+    if (!p.success) return res.status(400).json(zErr(p.error));
+    res.status(201).json(storage.createAnnouncement(p.data));
+  });
+  app.patch("/api/admin/announcements/:id", (req, res) => {
+    const p = insertAnnouncementSchema.partial().safeParse(req.body);
+    if (!p.success) return res.status(400).json(zErr(p.error));
+    res.json(storage.updateAnnouncement(Number(req.params.id), p.data));
+  });
+  app.delete("/api/admin/announcements/:id", (req, res) => { storage.deleteAnnouncement(Number(req.params.id)); res.json({ ok: true }); });
+
+  // Activities
+  app.get("/api/admin/activities", (_req, res) => res.json(storage.listActivities(true)));
+  app.post("/api/admin/activities", (req, res) => {
+    const p = insertActivitySchema.safeParse(req.body);
+    if (!p.success) return res.status(400).json(zErr(p.error));
+    res.status(201).json(storage.createActivity(p.data));
+  });
+  app.patch("/api/admin/activities/:id", (req, res) => {
+    const p = insertActivitySchema.partial().safeParse(req.body);
+    if (!p.success) return res.status(400).json(zErr(p.error));
+    res.json(storage.updateActivity(Number(req.params.id), p.data));
+  });
+  app.delete("/api/admin/activities/:id", (req, res) => { storage.deleteActivity(Number(req.params.id)); res.json({ ok: true }); });
+
+  // Suggestions
+  app.get("/api/admin/suggestions", (_req, res) => res.json(storage.listSuggestions()));
+  app.patch("/api/admin/suggestions/:id", (req, res) => {
+    const status = String(req.body?.status || "");
+    if (!["pending", "approved", "rejected"].includes(status)) return res.status(400).json({ message: "Statut invalide" });
+    res.json(storage.setSuggestionStatus(Number(req.params.id), status));
+  });
+  app.delete("/api/admin/suggestions/:id", (req, res) => { storage.deleteSuggestion(Number(req.params.id)); res.json({ ok: true }); });
+
+  // Workers
+  app.get("/api/admin/workers", (_req, res) => res.json(storage.listWorkers()));
+  app.patch("/api/admin/workers/:id", (req, res) => {
+    const statut = String(req.body?.statut || "");
+    if (!["nouveau", "contacte", "confirme"].includes(statut)) return res.status(400).json({ message: "Statut invalide" });
+    res.json(storage.setWorkerStatus(Number(req.params.id), statut));
+  });
+  app.post("/api/admin/workers/:id/chief", requireAdmin, (req, res) => {
+    const position = String((req.body || {}).position || "").trim();
+    if (!["Chef principal", "Chef adjoint 1", "Chef adjoint 2"].includes(position)) {
+      return res.status(400).json({ message: "Poste de chef invalide." });
+    }
+    const w: any = storage.getWorkerById(Number(req.params.id));
+    if (!w) return res.status(404).json({ message: "Ouvrier introuvable." });
+    const department = storage.getDepartmentByName(w.departement);
+    if (!department) return res.status(400).json({ message: "Département introuvable pour cet ouvrier." });
+    storage.assignWorkerToDepartment(w.id, department.id, "chef", position);
+    res.json({ ok: true });
+  });
+  app.post("/api/admin/workers/:id/chief", requireAdmin, (req: any, res: any) => {
+    const worker: any = (storage as any).getWorker(Number(req.params.id));
+    if (!worker) return res.status(404).json({ message: "Ouvrier introuvable." });
+    const department: any = (storage as any).getDepartment(worker.departmentId);
+    if (!department) return res.status(400).json({ message: "Département introuvable pour cet ouvrier." });
+    storage.assignWorkerToDepartment(worker.id, department.id, "chef", "");
+    res.json({ ok: true });
+  });
+
+  app.post("/api/admin/workers/:id/password", requireAdmin, (req, res) => {
+    const password = String((req.body || {}).password || "");
+    if (password.length < 8) {
+      return res.status(400).json({ message: "Le mot de passe doit contenir au moins 8 caractères." });
+    }
+    storage.setWorkerPassword(Number(req.params.id), hashPassword(password));
+    res.json({ ok: true });
+  });
+
+  app.delete("/api/admin/workers/:id", (req, res) => { storage.deleteWorker(Number(req.params.id)); res.json({ ok: true }); });
+
+  // Contributions
+  app.get("/api/admin/contributions", (_req, res) => res.json(storage.listContributions()));
+  app.delete("/api/admin/contributions/:id", (req, res) => { storage.deleteContribution(Number(req.params.id)); res.json({ ok: true }); });
+
+  // Excel exports
+  const fmtDate = (t: number) => new Date(t).toLocaleString("fr-FR", { timeZone: "Africa/Lubumbashi" });
+  const safe = (v: string) => (/^[=+\-@]/.test(v) ? `'${v}` : v); // formula-injection guard
+  async function sendXlsx(res: Response, filename: string, sheet: string, columns: { header: string; key: string; width: number }[], rows: any[]) {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet(sheet);
+    ws.columns = columns;
+    ws.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+    ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0A1931" } };
+    rows.forEach((r) => ws.addRow(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === "string" ? safe(v) : v]))));
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    await wb.xlsx.write(res);
+    res.end();
+  }
+  app.get("/api/admin/export/workers", async (req, res) => {
+    const dep = typeof req.query.departement === "string" ? req.query.departement : "";
+    const statusLabel: Record<string, string> = { nouveau: "Nouveau", contacte: "Contacté", confirme: "Confirmé" };
+    const rows = storage.listWorkers().filter((w) => !dep || w.departement === dep).map((w) => ({
+      date: fmtDate(w.createdAt), nom: w.nom, whatsapp: w.whatsapp, age: w.age, eglise: w.eglise,
+      departement: w.departement, disponibilite: w.disponibilite, motivation: w.motivation, statut: statusLabel[w.statut] || w.statut,
+    }));
+    await sendXlsx(res, `ouvriers-envol${dep ? "-" + dep : ""}.xlsx`, "Ouvriers", [
+      { header: "Date", key: "date", width: 20 }, { header: "Nom complet", key: "nom", width: 26 },
+      { header: "WhatsApp", key: "whatsapp", width: 18 }, { header: "Âge", key: "age", width: 6 },
+      { header: "Église d'origine", key: "eglise", width: 24 }, { header: "Département", key: "departement", width: 16 },
+      { header: "Disponibilité", key: "disponibilite", width: 24 }, { header: "Motivation", key: "motivation", width: 40 },
+      { header: "Statut", key: "statut", width: 12 },
+    ], rows);
+  });
+  app.get("/api/admin/export/contributions", async (_req, res) => {
+    const rows = storage.listContributions().map((c) => ({ date: fmtDate(c.createdAt), nom: c.nom, whatsapp: c.whatsapp, type: c.type, montant: c.montant, details: c.details }));
+    await sendXlsx(res, "contributions-envol.xlsx", "Contributions", [
+      { header: "Date", key: "date", width: 20 }, { header: "Nom", key: "nom", width: 26 },
+      { header: "WhatsApp", key: "whatsapp", width: 18 }, { header: "Type", key: "type", width: 14 },
+      { header: "Montant (info)", key: "montant", width: 16 }, { header: "Détails", key: "details", width: 44 },
+    ], rows);
+  });
+
+
+  // ---------- Billetterie ----------
+
+  app.post("/api/public/participants", (req, res) => {
+    const parsed = insertParticipantSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      return res.status(400).json(zErr(parsed.error));
+    }
+
+    const activityId = Number(req.body?.activityId);
+
+    if (!Number.isInteger(activityId) || activityId <= 0) {
+      return res.status(400).json({
+        message: "Activité invalide.",
+      });
+    }
+
+    const activity = storage
+      .listActivities(true)
+      .find((a) => a.id === activityId);
+
+    if (!activity) {
+      return res.status(404).json({
+        message: "Activité introuvable.",
+      });
+    }
+
+    const { participant } = storage.createParticipant(parsed.data);
+    const { registration } = storage.createRegistration(
+      participant.id,
+      activityId
+    );
+
+    res.status(201).json({
+      ok: true,
+      ticketCode: registration.ticketCode,
+      participant: {
+        nom: participant.nom,
+        postnom: participant.postnom,
+        prenom: participant.prenom,
+      },
+      activity: {
+        title: activity.title,
+        date: activity.date,
+        lieu: activity.lieu,
+      },
+    });
+  });
+
+  app.get("/api/public/tickets/:ticketCode", (req, res) => {
+    const ticket = storage.getTicketByCode(
+      String(req.params.ticketCode)
+    );
+
+    if (!ticket) {
+      return res.status(404).json({
+        message: "Billet introuvable.",
+      });
+    }
+
+    res.json(ticket);
+  });
+
+  app.get("/api/public/tickets/:ticketCode/png", async (req, res) => {
+    const ticket = storage.getTicketByCode(
+      String(req.params.ticketCode)
+    );
+
+    if (!ticket) {
+      return res.status(404).json({
+        message: "Billet introuvable.",
+      });
+    }
+
+    const png = await QRCode.toBuffer(ticket.qrToken, {
+      type: "png",
+      width: 512,
+      margin: 1,
+      color: {
+        dark: "#0A1931",
+        light: "#FFFFFF",
+      },
+    });
+
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="ENVOL2027-${ticket.ticketCode}.png"`
+    );
+
+    res.send(png);
+  });
+
+
+  // Scan d'un billet par un appareil
+
+  // Aperçu du billet : aucune présence n'est enregistrée.
+  app.get("/api/worker/scan/preview", requireWorker, (req, res) => {
+    const value = String(req.query.value || "").trim();
+
+    if (!value || value.length > 512) {
+      return res.status(400).json({
+        message: "Code de billet ou QR invalide.",
+      });
+    }
+
+    const ticket = storage.getScannerTicket(value);
+
+    if (!ticket) {
+      return res.status(404).json({
+        result: "unknown",
+        message: "Billet introuvable.",
+      });
+    }
+
+    const { qrToken, ...details } = ticket;
+
+    return res.json({
+      result: ticket.status === "valid" ? "valid" : "cancelled",
+      ticket: details,
+    });
+  });
+
+  // Enregistrement uniquement après confirmation de l'ouvrier.
+  app.post("/api/worker/scan/confirm", requireWorker, (req, res) => {
+    try {
+      const value = String(req.body?.ticketCode || "").trim();
+      const deviceId = String(req.body?.deviceId || "").trim();
+      const syncId = String(req.body?.syncId || "").trim();
+
+      if (!value || value.length > 512) {
+        return res.status(400).json({
+          message: "Code de billet invalide.",
+        });
+      }
+
+      if (!deviceId || !syncId ||
+          deviceId.length > 128 || syncId.length > 128) {
+        return res.status(400).json({
+          message: "Identifiants d'enregistrement invalides.",
+        });
+      }
+
+      const ticket = storage.getScannerTicket(value);
+
+      if (!ticket) {
+        return res.status(404).json({
+          result: "unknown",
+          message: "Billet introuvable.",
+        });
+      }
+
+      if (ticket.status !== "valid") {
+        return res.status(400).json({
+          result: "cancelled",
+          message: "Ce billet n'est pas valide.",
+        });
+      }
+
+      const worker = (req as any).worker;
+
+      const saved = storage.recordScan({
+        ticketCode: ticket.ticketCode,
+        deviceId,
+        syncId,
+        source: "worker:" + worker.id,
+      });
+
+      const { qrToken, ...details } = saved.ticket || {};
+
+      return res.json({
+        result: saved.result,
+        ticket: details,
+        message: saved.result === "already_scanned"
+          ? "Ce participant est déjà enregistré présent."
+          : "Présence enregistrée.",
+      });
+    } catch (error: any) {
+      return res.status(400).json({
+        message: error?.message || "Enregistrement impossible.",
+      });
+    }
+  });
+
+
+  // ---------- Liste et Excel des présences ----------
+
+  function requireAttendanceAccess(
+    req: Request, res: Response, next: NextFunction
+  ) {
+    const worker = (req as any).worker;
+    if (!storage.canReadAttendance(worker.id)) {
+      return res.status(403).json({
+        message: "Accès réservé aux ouvriers activés du Protocole.",
+      });
+    }
+    next();
+  }
+
+  function attendanceDate(value: number) {
+    return new Intl.DateTimeFormat("fr-FR", {
+      timeZone: "Africa/Lubumbashi",
+      dateStyle: "short",
+      timeStyle: "medium",
+    }).format(new Date(Number(value)));
+  }
+
+  app.get(
+    "/api/worker/attendance/activities",
+    requireWorker,
+    requireAttendanceAccess,
+    (_req, res) => {
+      const activities = storage.listActivities(true);
+      res.json(activities.map((a) => ({
+        id: a.id,
+        title: a.title,
+        date: a.date,
+        lieu: a.lieu,
+      })));
+    }
+  );
+
+  app.get(
+    "/api/worker/attendance",
+    requireWorker,
+    requireAttendanceAccess,
+    (req, res) => {
+      const activityId = Number(req.query.activityId);
+
+      if (!Number.isSafeInteger(activityId) || activityId <= 0) {
+        return res.status(400).json({
+          message: "Choisis une activité.",
+        });
+      }
+
+      const activity = storage.listActivities(true)
+        .find((a) => a.id === activityId);
+
+      if (!activity) {
+        return res.status(404).json({
+          message: "Activité introuvable.",
+        });
+      }
+
+      const rows = storage.listActivityAttendance(activityId);
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({
+        activity: {
+          id: activity.id,
+          title: activity.title,
+          date: activity.date,
+          lieu: activity.lieu,
+        },
+        total: rows.length,
+        rows,
+      });
+    }
+  );
+
+  app.get(
+    "/api/worker/attendance/export",
+    requireWorker,
+    requireAttendanceAccess,
+    async (req, res, next) => {
+      try {
+        const activityId = Number(req.query.activityId);
+
+        if (!Number.isSafeInteger(activityId) || activityId <= 0) {
+          return res.status(400).json({
+            message: "Choisis une activité.",
+          });
+        }
+
+        const activity = storage.listActivities(true)
+          .find((a) => a.id === activityId);
+
+        if (!activity) {
+          return res.status(404).json({
+            message: "Activité introuvable.",
+          });
+        }
+
+        const rows = storage.listActivityAttendance(activityId);
+        const worker = (req as any).worker;
+        const generatedAt = Date.now();
+
+        const wb = new ExcelJS.Workbook();
+        wb.creator = "ENVOL 2027";
+        wb.created = new Date(generatedAt);
+
+        const ws = wb.addWorksheet("Présences");
+        ws.columns = [
+          { width: 7 },
+          { width: 18 },
+          { width: 22 },
+          { width: 22 },
+          { width: 22 },
+          { width: 21 },
+          { width: 24 },
+          { width: 28 },
+          { width: 26 },
+          { width: 28 },
+        ];
+
+        const headings = [
+          "JEUNESSE AU SEUIL DE LA VIE",
+          "ÉGLISE GLOIRE DE DIEU",
+          "ENVOL 2027 — Prendre son envol",
+          "FICHE DE PRÉSENCE",
+          "Activité : " + activity.title,
+          "Date de l'activité : " + (activity.date || "Non renseignée")
+            + " — Lieu : " + (activity.lieu || "Non renseigné"),
+          "Export : " + attendanceDate(generatedAt)
+            + " CAT (UTC+2) — Par : " + worker.nom,
+          "Total des participants présents : " + rows.length,
+        ];
+
+        headings.forEach((text, index) => {
+          const rowNumber = index + 1;
+          ws.mergeCells(rowNumber, 1, rowNumber, 10);
+          const cell = ws.getCell(rowNumber, 1);
+          cell.value = text;
+          cell.font = {
+            name: "Calibri",
+            size: rowNumber === 4 ? 16 : 12,
+            bold: rowNumber <= 4 || rowNumber === 8,
+            color: { argb: "FF0A1931" },
+          };
+          cell.alignment = {
+            vertical: "middle",
+            horizontal: rowNumber <= 4 ? "center" : "left",
+            wrapText: true,
+          };
+          ws.getRow(rowNumber).height = rowNumber === 6 ? 36 : 26;
+        });
+
+        ws.addRow([]);
+        const header = ws.addRow([
+          "N°", "Code du billet", "Nom", "Postnom", "Prénom",
+          "Téléphone", "Quartier", "Église",
+          "Date / heure du scan — CAT", "Scanné par",
+        ]);
+        header.height = 32;
+        header.eachCell((cell) => {
+          cell.font = {
+            bold: true,
+            color: { argb: "FFFFFFFF" },
+          };
+          cell.fill = {
+            type: "pattern",
+            pattern: "solid",
+            fgColor: { argb: "FF0A1931" },
+          };
+          cell.alignment = {
+            vertical: "middle",
+            wrapText: true,
+          };
+        });
+
+        rows.forEach((r, index) => {
+          const line = ws.addRow([
+            index + 1,
+            String(r.ticketCode || ""),
+            String(r.nom || ""),
+            String(r.postnom || ""),
+            String(r.prenom || ""),
+            String(r.telephone || ""),
+            String(r.quartier || ""),
+            String(r.eglise || ""),
+            attendanceDate(r.scannedAt),
+            String(r.scannedBy || "Non renseigné"),
+          ]);
+
+          line.alignment = { vertical: "top", wrapText: true };
+
+          if (index % 2 === 1) {
+            line.eachCell((cell) => {
+              cell.fill = {
+                type: "pattern",
+                pattern: "solid",
+                fgColor: { argb: "FFF1F5F9" },
+              };
+            });
+          }
+        });
+
+        ws.views = [{ state: "frozen", ySplit: 10 }];
+        ws.autoFilter = {
+          from: { row: 10, column: 1 },
+          to: { row: Math.max(10, ws.rowCount), column: 10 },
+        };
+        ws.pageSetup = {
+          orientation: "landscape",
+          paperSize: 9,
+          fitToPage: true,
+          fitToWidth: 1,
+          fitToHeight: 0,
+          printTitlesRow: "1:10",
+        };
+
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader(
+          "Content-Type",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+        res.setHeader(
+          "Content-Disposition",
+          'attachment; filename="presences-activite-' + activityId + '.xlsx"'
+        );
+        await wb.xlsx.write(res);
+        res.end();
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  app.post("/api/scan", (req: any, res: any) => {
+    try {
+      const result = (storage as any).recordScan({
+        ticketCode: String(req.body.ticketCode || ""),
+        deviceId: req.body.deviceId ? String(req.body.deviceId) : undefined,
+        syncId: req.body.syncId ? String(req.body.syncId) : undefined,
+        scannedAt: req.body.scannedAt ? Number(req.body.scannedAt) : undefined,
+      });
+      res.json(result);
+    } catch (error: any) {
+      res.status(400).json({ message: error?.message || "Scan impossible." });
+    }
+  });
+
+  // Synchronisation des scans effectues hors ligne
+  app.post("/api/scan/sync", (req: any, res: any) => {
+    try {
+      const result = (storage as any).syncOfflineScans(
+        String(req.body.deviceId || ""),
+        Array.isArray(req.body.scans) ? req.body.scans : []
+      );
+      res.json({ results: result });
+    } catch (error: any) {
+      res.status(400).json({ message: error?.message || "Synchronisation impossible." });
+    }
+  });
+
+  // Enregistrement d'un appareil de scan
+  app.post("/api/scan/devices", (req: any, res: any) => {
+    try {
+      const result = (storage as any).registerScannerDevice(req.body);
+      res.json(result);
+    } catch (error: any) {
+      res.status(400).json({ message: error?.message || "Enregistrement impossible." });
+    }
+  });
+
+
+  // Export CSV des participants scannes
+  app.get("/api/admin/export/scans", requireAdmin, (req: any, res: any) => {
+    const scans: any[] = (storage as any).listScanLogs();
+    const rows: string[][] = [["ticketCode", "participant", "departement", "dateScan", "statut"]];
+    for (const s of scans) {
+      const ticket: any = (storage as any).getTicketByCode(String(s.ticketCode || ""));
+      rows.push([
+        String(s.ticketCode || ""),
+        String(ticket?.participantName ?? ticket?.fullName ?? ticket?.name ?? ""),
+        String(ticket?.departmentName ?? ticket?.department ?? ""),
+        s.scannedAt ? new Date(Number(s.scannedAt)).toISOString() : "",
+        String(s.status ?? ""),
+      ]);
+    }
+    const csv = rows
+      .map((r) => r.map((v) => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(","))
+      .join("\n");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="participants-scannes.csv"');
+    res.send("\uFEFF" + csv);
+  });
+
+  return httpServer;
+}
