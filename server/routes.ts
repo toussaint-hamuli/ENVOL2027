@@ -148,20 +148,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   const numero = String(telephone).trim();
 
   if (adminWhatsapp && numero === adminWhatsapp) {
-    const adminWorker: any = storage.getWorkerByWhatsapp(numero);
-
-    if (!adminWorker || !adminWorker.password_hash) {
-      return res.status(401).json({
-        message: "Crée d'abord un compte ouvrier avec ce numéro administrateur.",
-      });
-    }
-
-    if (!verifyPassword(String(motDePasse), adminWorker.password_hash)) {
-      return res.status(401).json({
-        message: "Numero ou code incorrect.",
-      });
-    }
-
     return res.json({
       requiresAdminLogin: true,
       telephone: numero,
