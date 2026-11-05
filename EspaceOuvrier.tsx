@@ -72,10 +72,6 @@ export default function EspaceOuvrier() {
 
     const resultat = await reponse.json();
 
-      if (resultat.requiresAdminLogin) {
-        setNeedsAdminLogin(true);
-        return;
-      }
 
     if (!reponse.ok) {
       throw new Error(resultat.message || "Impossible de charger les annonces.");
@@ -119,6 +115,11 @@ export default function EspaceOuvrier() {
       });
 
       const resultat = await reponse.json();
+
+      if (resultat.requiresAdminLogin) {
+        setNeedsAdminLogin(true);
+        return;
+      }
 
       if (!reponse.ok) {
         throw new Error(resultat.message || "Connexion impossible.");
