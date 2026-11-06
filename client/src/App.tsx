@@ -13,6 +13,7 @@ import SuggestionsPage from "@/pages/suggestions";
 import AProposPage from "@/pages/apropos";
 import ParticiperPage from "@/pages/participer";
 import OuvrierPage from "@/pages/ouvrier";
+import AdminLoginPage from "@/pages/admin-login";
 import ScanPage from "@/pages/scan";
 import { lazy, Suspense } from "react";
 const AdminPage = lazy(() => import("@/pages/admin"));
@@ -31,6 +32,7 @@ function PublicRoutes() {
         <Route path="/ouvrier" component={OuvrierPage} />
         <Route path="/scan" component={ScanPage} />
         <Route path="/chef" component={ChefPage} />
+        <Route path="/admin-login" component={AdminLoginPage} />
         <Route component={NotFound} />
       </Switch>
     </Layout>
