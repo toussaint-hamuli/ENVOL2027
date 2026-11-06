@@ -173,11 +173,20 @@ const ticketResolver = makeResolver({
 
 function TicketForm() {
   const [ticketCode, setTicketCode] = useState("");
+  const [billetLocal, setBilletLocal] = useState<any>(null);
   const ticketRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const saved = localStorage.getItem("envol2027_ticket");
+    const savedData = localStorage.getItem("envol2027_ticket_data");
+
     if (saved) setTicketCode(saved);
+
+    if (savedData) {
+      try {
+        setBilletLocal(JSON.parse(savedData));
+      } catch {}
+    }
   }, []);
 
   const form = useForm<any>({
@@ -221,7 +230,12 @@ function TicketForm() {
     onSuccess: async (res) => {
       const data = await res.json();
       setTicketCode(data.ticketCode);
+      setBilletLocal(data);
       localStorage.setItem("envol2027_ticket", data.ticketCode);
+      localStorage.setItem(
+        "envol2027_ticket_data",
+        JSON.stringify(data)
+      );
     },
   });
 
@@ -238,7 +252,7 @@ function TicketForm() {
   };
 
   if (ticketCode) {
-    const t = ticket.data;
+    const t = ticket.data || billetLocal;
     const fullName = t ? `${t.nom} ${t.postnom} ${t.prenom}` : "";
 
     return (
@@ -295,6 +309,8 @@ function TicketForm() {
           <button
             onClick={() => {
               localStorage.removeItem("envol2027_ticket");
+              localStorage.removeItem("envol2027_ticket_data");
+              setBilletLocal(null);
               setTicketCode("");
               form.reset();
             }}

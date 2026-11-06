@@ -69,9 +69,10 @@ export default function AddToHomeScreen() {
     <div
       style={{
         position: "fixed",
-        left: "12px",
-        right: "12px",
+        left: "50%",
+        transform: "translateX(-50%)",
         bottom: "12px",
+        width: "min(520px, calc(100% - 24px))",
         zIndex: 60,
         background: "linear-gradient(135deg, #0f172a 0%, #1e293b 100%)",
         color: "#ffffff",

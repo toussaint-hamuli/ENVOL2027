@@ -107,7 +107,7 @@ function Footer() {
       <div className="border-t border-white/10">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 py-5 flex flex-col sm:flex-row gap-2 justify-between text-xs text-white/60">
           <span>© {s?.annee || "2027"} Jeunesse Au Seuil de la Vie – Église Gloire de Dieu, Goma</span>
-          <Link href="/admin" className="hover:text-white" data-testid="link-admin">Espace administrateur</Link>
+          
         </div>
       </div>
     </footer>

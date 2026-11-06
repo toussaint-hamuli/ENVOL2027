@@ -3,7 +3,22 @@ import { QueryClient, QueryFunction } from "@tanstack/react-query";
 export const API_BASE = "__PORT_5000__".startsWith("__") ? "" : "__PORT_5000__";
 
 let authToken: string | null = null;
-export function setAuthToken(t: string | null) { authToken = t; }
+
+try {
+  authToken = sessionStorage.getItem("envol_auth_token");
+} catch {}
+
+export function setAuthToken(t: string | null) {
+  authToken = t;
+
+  try {
+    if (t) {
+      sessionStorage.setItem("envol_auth_token", t);
+    } else {
+      sessionStorage.removeItem("envol_auth_token");
+    }
+  } catch {}
+}
 export function getAuthToken() { return authToken; }
 
 // Random per-tab id used only for the anti-spam limiter (never linked to identity).
