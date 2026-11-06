@@ -1,7 +1,22 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useLocation } from "wouter";
 
 export default function AdminLoginPage() {
+  useEffect(() => {
+    const lien = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    const ancien = lien?.href;
+
+    if (lien) {
+      lien.href = "/admin-manifest.webmanifest";
+    }
+
+    return () => {
+      if (lien && ancien) {
+        lien.href = ancien;
+      }
+    };
+  }, []);
+
   const [, navigate] = useLocation();
 
   const [username, setUsername] = useState("");
@@ -15,6 +30,7 @@ export default function AdminLoginPage() {
   const [messageMotDePasse, setMessageMotDePasse] = useState("");
   const [erreurMotDePasse, setErreurMotDePasse] = useState("");
   const [chargementMotDePasse, setChargementMotDePasse] = useState(false);
+  const [afficherChangement, setAfficherChangement] = useState(false);
 
   async function seConnecter(e: FormEvent) {
     e.preventDefault();
@@ -167,6 +183,7 @@ export default function AdminLoginPage() {
           </form>
         </div>
 
+        {afficherChangement ? (
         <div className="rounded-2xl bg-white p-6 shadow-xl">
           <h2 className="mb-2 text-center text-xl font-bold text-slate-900">
             Changer le mot de passe administrateur
@@ -245,6 +262,25 @@ export default function AdminLoginPage() {
             </button>
           </form>
         </div>
+        ) : (
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => setAfficherChangement(true)}
+              style={{
+                background: "none",
+                border: "none",
+                color: "#ea580c",
+                fontWeight: "600",
+                fontSize: "14px",
+                cursor: "pointer",
+                textDecoration: "underline",
+              }}
+            >
+              Changer le mot de passe administrateur
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
