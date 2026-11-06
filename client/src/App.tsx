@@ -18,6 +18,7 @@ import ScanPage from "@/pages/scan";
 import { lazy, Suspense } from "react";
 const AdminPage = lazy(() => import("@/pages/admin"));
 import NotFound from "@/pages/not-found";
+import AddToHomeScreen from "@/components/AddToHomeScreen";
 
 function PublicRoutes() {
   return (
@@ -44,6 +45,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
+        <AddToHomeScreen />
         <Router hook={useHashLocation}>
           <Switch>
             <Route path="/admin">{() => <Suspense fallback={<div className="min-h-screen bg-nuit" />}><AdminPage /></Suspense>}</Route>
