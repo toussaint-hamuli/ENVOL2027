@@ -332,3 +332,47 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+
+/* ENVOL AGRANDISSEMENT ORDINATEUR */
+@media (min-width: 1024px) {
+  :root {
+    font-size: 112.5%;
+  }
+
+  body {
+    line-height: 1.6;
+  }
+
+  .max-w-md {
+    max-width: 36rem;
+  }
+
+  .max-w-xl {
+    max-width: 44rem;
+  }
+
+  .max-w-2xl {
+    max-width: 48rem;
+  }
+
+  .max-w-3xl {
+    max-width: 56rem;
+  }
+
+  .max-w-4xl {
+    max-width: 64rem;
+  }
+
+  .max-w-5xl {
+    max-width: 72rem;
+  }
+
+  .max-w-6xl {
+    max-width: 80rem;
+  }
+
+  .max-w-7xl {
+    max-width: 88rem;
+  }
+}
