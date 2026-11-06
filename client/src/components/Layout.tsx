@@ -6,7 +6,7 @@ import { Logo } from "./Logo";
 import { ParticipateDialog } from "./Participate";
 import { useSite, waLink, ext } from "@/lib/site";
 
-type Tab = "ouvrier" | "contribution";
+type Tab = "billet" | "ouvrier" | "contribution";
 const Ctx = createContext<{ open: (t?: Tab) => void }>({ open: () => {} });
 export const useParticipate = () => useContext(Ctx);
 
@@ -115,11 +115,11 @@ function Footer() {
 }
 
 export function Layout({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<{ open: boolean; tab: Tab }>({ open: false, tab: "ouvrier" });
+  const [state, setState] = useState<{ open: boolean; tab: Tab }>({ open: false, tab: "billet" });
   const [loc] = useLocation();
   useEffect(() => { setState((s) => (s.open ? { ...s, open: false } : s)); }, [loc]);
   return (
-    <Ctx.Provider value={{ open: (tab = "ouvrier") => setState({ open: true, tab }) }}>
+    <Ctx.Provider value={{ open: (tab = "billet") => setState({ open: true, tab }) }}>
       <div className="min-h-screen flex flex-col bg-oeuf">
         <a href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }} className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:rounded-lg focus:bg-white focus:px-3 focus:py-2">Aller au contenu</a>
         <Header />
