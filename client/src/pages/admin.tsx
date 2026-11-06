@@ -138,25 +138,6 @@ function Dashboard({ go }: { go: (s: SectionId) => void }) {
   const max = Math.max(1, ...(data?.byDepartement ?? []).map((d) => d.c));
   return (
     <div className="grid gap-5">
-      <div className="rounded-2xl bg-white border border-card-border p-4 sm:p-5 shadow-soft">
-        <h2 className="text-lg font-bold text-nuit">Profil administrateur</h2>
-        <div className="mt-3 grid gap-1 text-sm text-muted-foreground">
-          <p>
-            <span className="font-semibold text-nuit">Identifiant :</span> Administrateur
-          </p>
-          <p>
-            <span className="font-semibold text-nuit">Rôle :</span> Administrateur général
-          </p>
-          <p>
-            <span className="font-semibold text-nuit">Application :</span> ENVOL 2027
-          </p>
-          <p>
-            <span className="font-semibold text-nuit">Date :</span>{" "}
-            {new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(new Date())}
-          </p>
-        </div>
-      </div>
-
       <div className="grid gap-4 grid-cols-2 xl:grid-cols-4">
         {cards.map((c) => (
           <button key={c.k} onClick={() => go(c.s)} className="rounded-2xl bg-white border border-card-border p-4 sm:p-5 text-left shadow-soft hover:shadow-soft-lg transition" data-testid={`stat-${c.k}`}>
