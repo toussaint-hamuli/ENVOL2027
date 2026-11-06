@@ -123,18 +123,40 @@ function Login({ onLogged }: { onLogged: (u: string) => void }) {
 }
 
 // ---------- Dashboard ----------
-type Stats = { workers: number; contributions: number; announcements: number; activities: number; suggestionsPending: number; suggestionsApproved: number; byDepartement: { departement: string; c: number }[] };
+type Stats = { workers: number; workersConfirmed: number; workersPending: number; contributions: number; announcements: number; activities: number; attendance: number; suggestionsPending: number; suggestionsApproved: number; byDepartement: { departement: string; c: number }[] };
 function Dashboard({ go }: { go: (s: SectionId) => void }) {
   const { data } = useQuery<Stats>({ queryKey: ["/api/admin/stats"], staleTime: 0 });
   const cards = [
     { k: "workers", label: "Ouvriers inscrits", v: data?.workers, icon: Users, s: "ouvriers" as SectionId, tone: "bg-orange text-white" },
     { k: "contributions", label: "Contributions", v: data?.contributions, icon: HandHeart, s: "contributions" as SectionId, tone: "bg-jaune text-nuit" },
+    { k: "workersConfirmed", label: "Ouvriers confirmés", v: data?.workersConfirmed, icon: Users, s: "ouvriers" as SectionId, tone: "bg-emerald-600 text-white" },
+    { k: "workersPending", label: "Ouvriers en attente", v: data?.workersPending, icon: Users, s: "ouvriers" as SectionId, tone: "bg-amber-500 text-white" },
+    { k: "attendance", label: "Présences enregistrées", v: data?.attendance, icon: ScanLine, s: "activites" as SectionId, tone: "bg-sky-600 text-white" },
     { k: "announcements", label: "Annonces", v: data?.announcements, icon: Megaphone, s: "annonces" as SectionId, tone: "bg-nuit text-jaune" },
     { k: "pending", label: "Suggestions en attente", v: data?.suggestionsPending, icon: MessageSquareText, s: "suggestions" as SectionId, tone: "bg-[#E8F0FF] text-nuit" },
   ];
   const max = Math.max(1, ...(data?.byDepartement ?? []).map((d) => d.c));
   return (
     <div className="grid gap-5">
+      <div className="rounded-2xl bg-white border border-card-border p-4 sm:p-5 shadow-soft">
+        <h2 className="text-lg font-bold text-nuit">Profil administrateur</h2>
+        <div className="mt-3 grid gap-1 text-sm text-muted-foreground">
+          <p>
+            <span className="font-semibold text-nuit">Identifiant :</span> Administrateur
+          </p>
+          <p>
+            <span className="font-semibold text-nuit">Rôle :</span> Administrateur général
+          </p>
+          <p>
+            <span className="font-semibold text-nuit">Application :</span> ENVOL 2027
+          </p>
+          <p>
+            <span className="font-semibold text-nuit">Date :</span>{" "}
+            {new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(new Date())}
+          </p>
+        </div>
+      </div>
+
       <div className="grid gap-4 grid-cols-2 xl:grid-cols-4">
         {cards.map((c) => (
           <button key={c.k} onClick={() => go(c.s)} className="rounded-2xl bg-white border border-card-border p-4 sm:p-5 text-left shadow-soft hover:shadow-soft-lg transition" data-testid={`stat-${c.k}`}>

@@ -1023,6 +1023,13 @@ export class DatabaseStorage {
         suggestions,
         eq(suggestions.status, "approved")
       ),
+      workersConfirmed: count(
+        workers,
+        eq(workers.statut, "confirme")
+      ),
+      workersPending:
+        count(workers) -
+        count(workers, eq(workers.statut, "confirme")),
       byDepartement: db.select({
         departement: workers.departement,
         c: sql<number>`count(*)`,

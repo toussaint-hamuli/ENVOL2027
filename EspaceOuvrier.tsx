@@ -1,7 +1,7 @@
 import { setAuthToken } from "./client/src/lib/queryClient";
 import WorkerScanner from "./client/src/components/WorkerScanner";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MessageCircle, Megaphone, ScanLine, ArrowLeft } from "lucide-react";
 import type { FormEvent } from "react";
 
@@ -57,12 +57,27 @@ export default function EspaceOuvrier() {
 
   const [appartenances, setAppartenances] = useState<Membership[]>([]);
   const [annonces, setAnnonces] = useState<Announcement[]>([]);
+  const [nouvellesAnnonces, setNouvellesAnnonces] = useState<number[]>([]);
   const [titre, setTitre] = useState("");
   const [contenu, setContenu] = useState("");
   const [departementPublication, setDepartementPublication] = useState("");
   const [messages, setMessages] = useState<WorkerMessage[]>([]);
   const [nouveauMessage, setNouveauMessage] = useState("");
   const [envoiMessage, setEnvoiMessage] = useState(false);
+
+  useEffect(() => {
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission();
+    }
+  }, []);
+  function marquerAnnoncesLues() {
+    localStorage.setItem(
+      "envol_annonces_vues",
+      JSON.stringify(annonces.map((annonce) => annonce.id))
+    );
+    setNouvellesAnnonces([]);
+  }
+
   async function chargerAnnonces(token: string) {
     const reponse = await fetch("/api/ouvriers/annonces", {
       headers: {
@@ -77,7 +92,31 @@ export default function EspaceOuvrier() {
       throw new Error(resultat.message || "Impossible de charger les annonces.");
     }
 
-    setAnnonces(resultat);
+    const cleVues = "envol_annonces_vues";
+      const brutVues = localStorage.getItem(cleVues);
+      const premierChargement = brutVues === null;
+      const annoncesVues: number[] = brutVues ? JSON.parse(brutVues) : [];
+
+      const nouvelles = premierChargement
+        ? []
+        : resultat.filter(
+            (annonce: Announcement) => !annoncesVues.includes(annonce.id)
+          );
+
+      setAnnonces(resultat);
+      setNouvellesAnnonces(nouvelles.map((annonce: Announcement) => annonce.id));
+
+      if (
+        nouvelles.length > 0 &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+      ) {
+        nouvelles.slice(0, 3).forEach((annonce: Announcement) => {
+          new Notification("ENVOL 2027 — Nouvelle annonce", {
+            body: annonce.title,
+          });
+        });
+      }
   }
   async function chargerMessages(token: string) {
   const reponse = await fetch("/api/ouvriers/messages", {
@@ -762,6 +801,15 @@ export default function EspaceOuvrier() {
 
             {departementsResponsables.length > 0 && (
               <section id="annonces" className="rounded-2xl bg-white p-6 text-gray-900 shadow-xl">
+              {nouvellesAnnonces.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={marquerAnnoncesLues}
+                  className="mb-4 rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white"
+                >
+                  Marquer {nouvellesAnnonces.length} nouvelle(s) annonce(s) comme lue(s)
+                </button>
+              ) : null}
                 <h2 className="mb-4 text-xl font-bold">
                   Publier une annonce
                 </h2>

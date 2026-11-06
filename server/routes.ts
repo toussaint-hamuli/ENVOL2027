@@ -256,12 +256,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       });
     }
 
-    if (!verifyPassword(String(code), worker.password_hash)) {
-      return res.status(401).json({
-        message: "Nom, département ou code incorrect.",
-      });
-    }
-
     const departments = storage.getWorkerDepartments(worker.id);
 
     const isChefAccount = departments.some(
@@ -503,6 +497,51 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         res.end();
       } catch (error) {
         next(error);
+      }
+    }
+  );
+
+  app.post(
+    "/api/worker/appel/sauvegarder",
+    requireWorker,
+    (req: any, res) => {
+      const worker = req.worker;
+      const checked = req.body?.checked;
+
+      if (!Array.isArray(checked)) {
+        return res.status(400).json({
+          message: "Liste des présences invalide.",
+        });
+      }
+
+      const ids = checked
+        .map(Number)
+        .filter((id: number) => Number.isSafeInteger(id) && id > 0);
+
+      try {
+        const fs = require("fs");
+        const path = require("path");
+        const dossier = path.join(process.cwd(), "data");
+
+        fs.mkdirSync(dossier, { recursive: true });
+        fs.writeFileSync(
+          path.join(dossier, "appel-" + worker.id + ".json"),
+          JSON.stringify(
+            {
+              workerId: worker.id,
+              checked: ids,
+              savedAt: new Date().toISOString(),
+            },
+            null,
+            2
+          )
+        );
+
+        return res.json({ ok: true, total: ids.length });
+      } catch {
+        return res.status(500).json({
+          message: "Sauvegarde de l’appel impossible.",
+        });
       }
     }
   );

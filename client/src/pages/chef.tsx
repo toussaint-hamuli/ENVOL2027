@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import WorkerScanner from "../components/WorkerScanner";
 
 type WorkerRow = {
@@ -23,6 +23,83 @@ export default function ChefPage() {
   const [chef, setChef] = useState<any>(null);
   const [team, setTeam] = useState<WorkerRow[]>([]);
   const [checked, setChecked] = useState<number[]>([]);
+  const [online, setOnline] = useState(
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+  const [syncStatus, setSyncStatus] = useState("");
+
+  useEffect(() => {
+    const sauvegarde = localStorage.getItem("envol_appel_checked");
+
+    if (sauvegarde) {
+      try {
+        const ids = JSON.parse(sauvegarde);
+
+        if (Array.isArray(ids)) {
+          setChecked(ids);
+        }
+      } catch {}
+    }
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(
+      "envol_appel_checked",
+      JSON.stringify(checked)
+    );
+  }, [checked]);
+
+  useEffect(() => {
+    const passerEnLigne = () => setOnline(true);
+    const passerHorsLigne = () => setOnline(false);
+
+    window.addEventListener("online", passerEnLigne);
+    window.addEventListener("offline", passerHorsLigne);
+
+    return () => {
+      window.removeEventListener("online", passerEnLigne);
+      window.removeEventListener("offline", passerHorsLigne);
+    };
+  }, []);
+
+  async function synchroniserAppel() {
+    if (!online || !token || checked.length === 0) {
+      return;
+    }
+
+    setSyncStatus("Synchronisation…");
+
+    try {
+      const reponse = await fetch("/api/worker/appel/sauvegarder", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ checked }),
+      });
+
+      if (!reponse.ok) {
+        throw new Error("Synchronisation impossible.");
+      }
+
+      setSyncStatus("Synchronisation terminée");
+    } catch {
+      setSyncStatus("Synchronisation en attente");
+    }
+  }
+
+  useEffect(() => {
+    if (!online || !token || checked.length === 0) {
+      return;
+    }
+
+    const delai = setTimeout(() => {
+      synchroniserAppel();
+    }, 1500);
+
+    return () => clearTimeout(delai);
+  }, [online, token, checked]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -357,8 +434,53 @@ export default function ChefPage() {
             <p className="mt-1 text-2xl font-bold">{confirmed.length}</p>
           </div>
           <div className="rounded-2xl border border-white/20 bg-white/10 p-4">
+          <h2 className="text-lg font-bold">Mon profil</h2>
+          <div className="mt-3 space-y-1 text-sm text-white/80">
+            <p>
+              <span className="font-semibold text-white">Nom :</span>{" "}
+              {chef?.nom || "Chef de département"}
+            </p>
+            <p>
+              <span className="font-semibold text-white">Département :</span>{" "}
+              {chef?.departement || "Non renseigné"}
+            </p>
+            <p>
+              <span className="font-semibold text-white">WhatsApp :</span>{" "}
+              {chef?.whatsapp || "Non renseigné"}
+            </p>
+            <p>
+              <span className="font-semibold text-white">Rôle :</span> Chef de département
+            </p>
+            <p>
+              <span className="font-semibold text-white">Ouvriers :</span>{" "}
+              {team.length}
+            </p>
+            <p>
+              <span className="font-semibold text-white">Cochés à l’appel :</span>{" "}
+              {checked.length}
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-white/20 bg-white/10 p-4">
             <p className="text-sm text-white/70">Cochés à l’appel</p>
             <p className="mt-1 text-2xl font-bold">{checked.length}</p>
+            <p
+              className={
+                online
+                  ? "text-xs font-semibold text-emerald-300"
+                  : "text-xs font-semibold text-amber-300"
+              }
+            >
+              {online
+                ? "En ligne"
+                : "Hors ligne — l’appel est sauvegardé sur ce téléphone"}
+            </p>
+            {syncStatus ? (
+              <p className="text-xs font-semibold text-sky-300">
+                {syncStatus}
+              </p>
+            ) : null}
           </div>
         </div>
 
