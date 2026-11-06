@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  LayoutDashboard, Images, FileText, Megaphone, CalendarRange, MessageSquareText, Users, HandHeart, Info, Settings,
+  LayoutDashboard, Images, FileText, Megaphone, CalendarRange, MessageSquareText, Users, HandHeart, Info, Settings, ScanLine,
   LogOut, Plus, Pencil, Trash2, Upload, Loader2, Check, X, Download, Eye, EyeOff, ExternalLink, Lock, ArrowLeft, ImagePlus,
 } from "lucide-react";
 import { SiWhatsapp } from "@/components/SocialIcons";
