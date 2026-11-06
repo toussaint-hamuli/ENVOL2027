@@ -3,8 +3,8 @@ import { PageHero } from "@/components/Layout";
 import { ParticipateForms } from "@/components/Participate";
 
 export default function ParticiperPage() {
-  const initial = window.location.hash.includes("contribution") ? "contribution" : "ouvrier";
-  const [tab, setTab] = useState<"ouvrier" | "contribution">(initial);
+  const initial = window.location.hash.includes("contribution") ? "contribution" : "billet";
+  const [tab, setTab] = useState<"billet" | "ouvrier" | "contribution">(initial);
   return (
     <>
       <PageHero eyebrow="Engagement" title="Participer à ENVOL" subtitle="Conférence gratuite, sans billetterie : on s'engage comme ouvrier ou par une contribution volontaire." image="images/hero5-sm.webp" />
