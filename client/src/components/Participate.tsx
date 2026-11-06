@@ -367,7 +367,7 @@ function TicketForm() {
 }
 
 export function ParticipateForms({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
-  const [showTicket, setShowTicket] = useState(false);
+  const [showTicket, setShowTicket] = useState((tab as string) === "billet");
 
   const tabs: { id: TicketTab; label: string; icon: any }[] = [
     { id: "billet", label: "Obtenir mon billet", icon: CheckCircle2 },
