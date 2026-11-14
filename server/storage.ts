@@ -268,7 +268,8 @@ export class DatabaseStorage {
   }
 
   addSlide(image: string, position: number) {
-    return db.insert(slides).values({ image, position })
+    sqlite.exec("UPDATE slides SET position = position + 1");
+    return db.insert(slides).values({ image, position: 0 })
       .returning().get();
   }
 
@@ -436,7 +437,7 @@ export class DatabaseStorage {
 
   confirmWorker(id: number) {
     return sqlite.prepare(
-      "UPDATE workers SET statut = 'confirme' WHERE id = ?"
+      "UPDATE workers SET statut = 'confirme', account_enabled = 1 WHERE id = ?"
     ).run(id);
   }
 

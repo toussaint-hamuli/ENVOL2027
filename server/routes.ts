@@ -1,5 +1,6 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import express from "express";
+import { v2 as cloudinary } from "cloudinary";
 import type { Server } from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -593,9 +594,28 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   app.post("/api/public/workers", (req, res) => {
+    const code = String(req.body?.code ?? "");
+    const code2 = String(req.body?.code2 ?? "");
+
+    if (code.length < 8) {
+      return res.status(400).json({ message: "Le code privé doit contenir au moins 8 caractères." });
+    }
+    if (code !== code2) {
+      return res.status(400).json({ message: "Les deux codes privés ne correspondent pas." });
+    }
+
     const parsed = insertWorkerSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json(zErr(parsed.error));
-    storage.createWorker(parsed.data);
+
+    if (storage.getWorkerByWhatsapp(parsed.data.whatsapp)) {
+      return res.status(409).json({ message: "Ce numéro WhatsApp est déjà inscrit." });
+    }
+
+    storage.createWorker({
+      ...parsed.data,
+      passwordHash: hashPassword(code),
+    });
+
     res.status(201).json({ ok: true });
   });
   app.post("/api/public/contributions", (req, res) => {
@@ -643,15 +663,27 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // Upload (client already resized + converted to WebP)
   app.post("/api/admin/upload", (req, res) => {
-    const { dataUrl } = req.body || {};
-    const m = /^data:image\/(webp|jpeg|png);base64,(.+)$/.exec(String(dataUrl || ""));
-    if (!m) return res.status(400).json({ message: "Format d'image non supporté" });
-    const buf = Buffer.from(m[2], "base64");
-    if (buf.length > 3 * 1024 * 1024) return res.status(400).json({ message: "Image trop lourde (3 Mo max après compression)" });
-    const name = `${Date.now()}-${crypto.randomBytes(4).toString("hex")}.${m[1] === "jpeg" ? "jpg" : m[1]}`;
-    fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
-    res.json({ url: `/api/uploads/${name}` });
+  const { dataUrl } = req.body || {};
+  const m = /^data:image\/(webp|jpeg|png);base64,(.+)$/.exec(String(dataUrl || ""));
+  if (!m) return res.status(400).json({ message: "Format d'image non supporté" });
+
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
   });
+
+  cloudinary.uploader.upload(
+    dataUrl,
+    { folder: "envol2027", resource_type: "image" },
+    (error, result) => {
+      if (error || !result?.secure_url) {
+        return res.status(500).json({ message: "Envoi de l'image impossible." });
+      }
+      res.json({ url: result.secure_url });
+    }
+  );
+});
 
   // Settings
   app.get("/api/admin/settings", (_req, res) => res.json(storage.getSettings()));
