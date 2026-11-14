@@ -368,7 +368,7 @@ export const insertParticipantSchema = createInsertSchema(participants, {
   prenom: z.string().trim().min(2).max(80),
   quartier: z.string().trim().min(2).max(120),
   eglise: opt(120),
-  telephone: z.string().trim().min(8).max(30),
+  telephone: z.string().trim().refine((v) => v === "" || (v.length >= 8 && v.length <= 30), { message: "Téléphone invalide : 8 à 30 caractères." }).default(""),
 }).omit({
   id: true,
   createdAt: true,

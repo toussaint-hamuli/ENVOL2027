@@ -168,7 +168,7 @@ const ticketResolver = makeResolver({
   postnom: [minLen(2, "Post-nom requis")],
   prenom: [minLen(2, "Prénom requis")],
   quartier: [minLen(2, "Quartier requis")],
-  telephone: [wa],
+  telephone: [(v) => v.trim() === "" ? null : wa(v)],
 });
 
 function TicketForm() {
@@ -362,7 +362,7 @@ function TicketForm() {
         )} />
 
         <FormField control={form.control} name="telephone" render={({ field }) => (
-          <FormItem className="sm:col-span-2"><FormLabel>Téléphone{req}</FormLabel>
+          <FormItem className="sm:col-span-2"><FormLabel>Téléphone (facultatif)</FormLabel>
             <FormControl><Input {...field} type="tel" inputMode="tel" className={inputCls} /></FormControl>
             <FormMessage />
           </FormItem>
