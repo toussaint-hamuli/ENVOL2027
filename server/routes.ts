@@ -89,7 +89,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.use("/api/uploads", express.static(UPLOAD_DIR, { maxAge: "30d", immutable: true }));
 
   // ---------- Public ----------
-  app.get("/api/public/site", (_req, res) => {
+  app.get("/api/health", (_req, res) => res.json({ ok: true }));
+
+app.get("/api/public/site", (_req, res) => {
     res.json({ settings: storage.getSettings(), slides: storage.listSlides() });
   });
   app.get("/api/public/announcements", (_req, res) => res.json(storage.listAnnouncements(false)));
