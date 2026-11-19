@@ -550,7 +550,7 @@ function WorkersAdmin() {
                   <td className="px-2 text-muted-foreground">{w.eglise || "–"}</td>
                   <td className="px-2 text-muted-foreground whitespace-nowrap">{relTime(w.createdAt)}</td>
                   <td className="px-2"><select value={w.statut} onChange={(e) => setStatus.mutate({ id: w.id, statut: e.target.value })} className={`h-8 rounded-full px-2.5 text-xs font-bold border-0 ${stCls[w.statut]}`} data-testid={`select-statut-${w.id}`}>{STATUTS.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}</select></td>
-                  <td className="px-2 text-right"><button className="mr-1 h-8 rounded-full border border-border px-2 text-xs font-semibold text-nuit" onClick={() => { setChiefWorker(w); setChiefPosition("Chef principal"); }}>Nommer comme chef</button><button className="mr-1 h-8 rounded-full border border-border px-2 text-xs font-semibold text-nuit" onClick={() => { setPwWorker(w); setNewPw(""); }}>Mot de passe</button><button className={iconBtn} aria-label="Supprimer" onClick={() => setDel(w)}><Trash2 className="h-4 w-4 text-destructive" /></button></td>
+                  <td className="px-2 text-right"><button className="mr-1 h-8 rounded-full border border-border px-2 text-xs font-semibold text-nuit" onClick={() => { setChiefWorker(w); setChiefPosition("Chef principal"); }}>Nommer comme chef</button><button className={iconBtn} aria-label="Supprimer" onClick={() => setDel(w)}><Trash2 className="h-4 w-4 text-destructive" /></button></td>
                 </tr>
               ))}
             </tbody>

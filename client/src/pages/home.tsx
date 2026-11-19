@@ -150,6 +150,48 @@ function LatestAnnouncements() {
   );
 }
 
+function Publications() {
+  const { data, isLoading } = useQuery<Announcement[]>({ queryKey: ["/api/public/announcements"] });
+  const list = (data ?? []).slice(0, 2);
+
+  return (
+    <section className="mx-auto max-w-6xl px-4 sm:px-6 py-16 md:py-20">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-orange">Publications</p>
+          <h2 className="mt-2 text-3xl md:text-4xl font-bold text-nuit">Actualités de la jeunesse</h2>
+          <p className="mt-2 text-muted-foreground">Les deux publications les plus récentes.</p>
+        </div>
+        <Link href="/annonces" className="inline-flex items-center gap-2 font-semibold text-nuit hover:text-orange" data-testid="link-publications">
+          Voir toutes les publications <ArrowRight className="h-4 w-4" />
+        </Link>
+      </div>
+
+      <div className="mt-8 grid gap-6 lg:grid-cols-2">
+        {isLoading ? [0, 1].map((k) => <Skeleton key={k} className="h-96 rounded-2xl" />)
+          : list.map((a) => (
+            <article key={a.id} className="overflow-hidden rounded-2xl bg-white shadow-soft border border-card-border">
+              {a.image ? (
+                <img src={img(a.image)} alt={a.title} loading="lazy" decoding="async" className="h-64 w-full object-cover" />
+              ) : (
+                <div className="h-32 w-full bg-jaune/20" />
+              )}
+              <div className="p-5 sm:p-6">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-muted-foreground">
+                  <span className="rounded-full bg-jaune/20 px-3 py-1 text-orange">{a.tag}</span>
+                  <span>{a.date}</span>
+                  {a.lieu ? <span>· {a.lieu}</span> : null}
+                </div>
+                <h3 className="mt-3 text-xl font-bold text-nuit">{a.title}</h3>
+                <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{a.description}</p>
+              </div>
+            </article>
+          ))}
+      </div>
+    </section>
+  );
+}
+
 function CtaParticipate() {
   const { open } = useParticipate();
   return (
@@ -188,6 +230,7 @@ export default function Home() {
       <InfoStrip />
       <Presentation />
       <LatestAnnouncements />
+      <Publications />
       <CtaParticipate />
     </>
   );
