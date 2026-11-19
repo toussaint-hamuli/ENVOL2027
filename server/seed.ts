@@ -40,7 +40,13 @@ export function seedIfEmpty(hash: (pw: string) => string) {
   };
   storage.setSettings(s);
 
-  ["hero1", "hero2", "hero3", "hero4", "hero5"].forEach((n, i) => storage.addSlide(IMG(n), i));
+  [
+  "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114729/envol2027/hero/hero-nouveau-1.jpg",
+  "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114730/envol2027/hero/hero-nouveau-2.jpg",
+  "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114732/envol2027/hero/hero-nouveau-3.jpg",
+  "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114733/envol2027/hero/hero-nouveau-4.jpg",
+  "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114734/envol2027/hero/hero-nouveau-5.jpg"
+].forEach((url, i) => storage.addSlide(url, i));
 
   const ann = [
     { title: "Ouverture des inscriptions des ouvriers", date: "2027-03-01", lieu: "En ligne & secrétariat jeunesse", tag: "Inscriptions", description: "Accueil, louange, technique, intercession, protocole, médias, nettoyage : choisissez votre département et rejoignez l'équipe ENVOL 2027.", image: IMG("hero5") },
