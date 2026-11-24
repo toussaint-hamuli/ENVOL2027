@@ -12,7 +12,7 @@ import { apiRequest, API_BASE } from "@/lib/queryClient";
 import { useSite } from "@/lib/site";
 import { DEPARTEMENTS, CONTRIB_TYPES, WA_REGEX } from "@shared/constants";
 
-type Tab = "ouvrier" | "contribution";
+type Tab = "billet" | "ouvrier" | "contribution";
 type TicketTab = "billet" | Tab;
 
 // Lightweight client-side validation (the server re-validates everything with Zod)

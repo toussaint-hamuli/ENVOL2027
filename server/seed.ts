@@ -10,6 +10,10 @@ export function seedIfEmpty(hash: (pw: string) => string) {
   if (!storage.isEmpty()) return;
 
   const s: SiteSettings = {
+    homePresentationEnabled: false,
+    homePresentationTitle: "",
+    homePresentationContent: "",
+    homePresentationImage: "",
     devise: "nafsi juu nafsi",
     annee: "2027",
     editionTitle: "Conférence ENVOL 2027",

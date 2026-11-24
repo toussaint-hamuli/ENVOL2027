@@ -1,3 +1,4 @@
+import PublicationCommentsAdmin from "@/components/PublicationCommentsAdmin";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -508,6 +509,8 @@ function PublicationsAdmin() {
                     <button onClick={() => startEdit(pub)} className={btnGhost}><Pencil className="h-4 w-4" />Modifier</button>
                     <button onClick={() => setDeleteId(pub.id)} className={`${btnGhost} text-destructive`}><Trash2 className="h-4 w-4" />Supprimer</button>
                   </div>
+                    <PublicationCommentsAdmin id={pub.id} />
+
                 </div>
               </article>
             ))}
@@ -890,7 +893,7 @@ function ContributionsAdmin() {
 }
 
 // ---------- Shell ----------
-type SectionId = "dashboard" | "slider" | "presentation" | "annonces" | "activites" | "suggestions" | "ouvriers" | "contributions" | "apropos" | "parametres";
+type SectionId = "dashboard" | "slider" | "presentation" | "annonces" | "activites" | "suggestions" | "ouvriers" | "contributions" | "apropos" | "parametres" | "publications";
 const SECTIONS: { id: SectionId; label: string; icon: any }[] = [
   { id: "dashboard", label: "Tableau de bord", icon: LayoutDashboard },
   { id: "slider", label: "Slider accueil", icon: Images },

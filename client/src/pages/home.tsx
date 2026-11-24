@@ -1,3 +1,4 @@
+import PublicationSocial from "@/components/PublicationSocial";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -130,31 +131,75 @@ function HomePresentation() {
 }
 
 function Publications() {
-  const { data, isLoading } = useQuery<Publication[]>({ queryKey: ["/api/public/publications"] });
+  const { data, isLoading, isError } = useQuery<Publication[]>({
+    queryKey: ["/api/public/publications"],
+  });
   const list = data ?? [];
+
+  if (isError) {
+    return (
+      <p role="alert" className="px-4 py-8 text-center text-muted-foreground">
+        Impossible de charger les publications pour le moment.
+      </p>
+    );
+  }
+
   if (!isLoading && list.length === 0) return null;
+
   return (
-    <section className="mx-auto max-w-6xl px-4 sm:px-6 py-16 md:py-20">
-      <div className="max-w-2xl">
-        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-orange">Publications</p>
-        <h2 className="mt-2 text-3xl md:text-4xl font-bold text-nuit">Actualités en images et vidéos</h2>
-        <p className="mt-3 text-muted-foreground text-lg">Découvrez les moments forts, les préparatifs et la vie de la jeunesse.</p>
-      </div>
-      <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {isLoading ? [0, 1, 2].map((k) => <Skeleton key={k} className="h-80 rounded-2xl" />)
+    <section aria-label="Publications" className="bg-slate-100 py-8 sm:py-12">
+      <div className="mx-auto max-w-[680px] space-y-4 sm:px-4">
+        {isLoading
+          ? [0, 1].map((k) => (
+              <Skeleton key={k} className="h-96 sm:rounded-xl" />
+            ))
           : list.map((pub) => (
-            <article key={pub.id} className="overflow-hidden rounded-2xl bg-white shadow-soft border border-card-border" data-testid={`publication-${pub.id}`}>
-              {pub.mediaType === "video" ? (
-                <video src={img(pub.mediaUrl)} controls playsInline preload="metadata" className="h-56 w-full bg-nuit object-cover" />
-              ) : (
-                <img src={img(pub.mediaUrl)} alt={pub.title || "Publication ENVOL"} loading="lazy" className="h-56 w-full object-cover" />
-              )}
-              <div className="p-5">
-                {pub.title && <h3 className="text-lg font-bold text-nuit">{pub.title}</h3>}
-                {pub.content && <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{pub.content}</p>}
-              </div>
-            </article>
-          ))}
+              <article
+                key={pub.id}
+                id={`publication-${pub.id}`}
+                className="overflow-hidden border-y border-slate-200 bg-white sm:rounded-xl sm:border"
+                data-testid={`publication-${pub.id}`}
+              >
+                {(pub.title || pub.content) && (
+                  <div className="space-y-2 px-4 py-4 text-[15px] leading-relaxed text-slate-900">
+                    {pub.title && (
+                      <p className="whitespace-pre-wrap break-words font-semibold">
+                        {pub.title}
+                      </p>
+                    )}
+                    {pub.content && (
+                      <p className="whitespace-pre-wrap break-words">
+                        {pub.content}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {pub.mediaUrl && (
+                  <div className="flex justify-center bg-slate-50">
+                    {pub.mediaType === "video" ? (
+                      <video
+                        src={pub.mediaUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="block h-auto max-w-full"
+                        aria-label={pub.title || "Vidéo de la publication"}
+                      />
+                    ) : (
+                      <img
+                        src={pub.mediaUrl}
+                        alt={pub.title || "Photo de la publication"}
+                        loading="lazy"
+                        decoding="async"
+                        className="block h-auto max-w-full"
+                      />
+                    )}
+                  </div>
+                )}
+                <PublicationSocial id={pub.id} />
+              </article>
+            ))}
       </div>
     </section>
   );

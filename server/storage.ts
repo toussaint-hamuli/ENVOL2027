@@ -48,6 +48,29 @@ CREATE TABLE IF NOT EXISTS publications (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS publication_likes (
+  publication_id INTEGER NOT NULL,
+  visitor_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (publication_id, visitor_id),
+  FOREIGN KEY (publication_id) REFERENCES publications(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS publication_comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  publication_id INTEGER NOT NULL,
+  visitor_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (publication_id) REFERENCES publications(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS publication_comments_post
+ON publication_comments(publication_id, id);
+
+
+
 CREATE TABLE IF NOT EXISTS slides (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   image TEXT NOT NULL,
@@ -310,6 +333,100 @@ export class DatabaseStorage {
       .orderBy(asc(publications.position), desc(publications.id)).all();
   }
 
+
+  getPublishedPublication(id: number) {
+    return db.select().from(publications)
+      .where(and(eq(publications.id, id), eq(publications.published, true)))
+      .get();
+  }
+
+  publicationSocial(id: number, visitorId: string) {
+    const likes = sqlite.prepare(
+      "SELECT COUNT(*) AS total FROM publication_likes WHERE publication_id = ?"
+    ).get(id) as { total: number };
+
+    const comments = sqlite.prepare(
+      "SELECT COUNT(*) AS total FROM publication_comments WHERE publication_id = ?"
+    ).get(id) as { total: number };
+
+    const liked = Boolean(sqlite.prepare(
+      "SELECT 1 FROM publication_likes WHERE publication_id = ? AND visitor_id = ?"
+    ).get(id, visitorId));
+
+    return {
+      likes: likes.total,
+      comments: comments.total,
+      liked,
+    };
+  }
+
+  setPublicationLike(id: number, visitorId: string, liked: boolean) {
+    if (liked) {
+      sqlite.prepare(
+        "INSERT OR IGNORE INTO publication_likes (publication_id, visitor_id, created_at) VALUES (?, ?, ?)"
+      ).run(id, visitorId, Date.now());
+    } else {
+      sqlite.prepare(
+        "DELETE FROM publication_likes WHERE publication_id = ? AND visitor_id = ?"
+      ).run(id, visitorId);
+    }
+    return this.publicationSocial(id, visitorId);
+  }
+
+  listPublicationComments(id: number, before?: number) {
+    return sqlite.prepare(`
+      SELECT id, name, content, created_at AS createdAt
+      FROM publication_comments
+      WHERE publication_id = ? AND id < ?
+      ORDER BY id DESC
+      LIMIT 30
+    `).all(id, before ?? Number.MAX_SAFE_INTEGER) as {
+      id: number;
+      name: string;
+      content: string;
+      createdAt: number;
+    }[];
+  }
+
+  addPublicationComment(
+    id: number,
+    visitorId: string,
+    name: string,
+    content: string
+  ) {
+    return sqlite.transaction(() => {
+      const recent = sqlite.prepare(`
+        SELECT created_at AS createdAt
+        FROM publication_comments
+        WHERE visitor_id = ?
+        ORDER BY created_at DESC
+        LIMIT 1
+      `).get(visitorId) as { createdAt: number } | undefined;
+
+      if (recent && Date.now() - recent.createdAt < 30000) {
+        return null;
+      }
+
+      const result = sqlite.prepare(`
+        INSERT INTO publication_comments
+          (publication_id, visitor_id, name, content, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(id, visitorId, name, content, Date.now());
+
+      return sqlite.prepare(`
+        SELECT id, name, content, created_at AS createdAt
+        FROM publication_comments
+        WHERE id = ?
+      `).get(result.lastInsertRowid);
+    })();
+  }
+
+  deletePublicationComment(id: number) {
+    return sqlite.prepare(
+      "DELETE FROM publication_comments WHERE id = ?"
+    ).run(id).changes > 0;
+  }
+
   createPublication(a: InsertPublication) {
     return db.insert(publications).values({
       ...a,
@@ -416,7 +533,7 @@ export class DatabaseStorage {
       .orderBy(desc(workers.createdAt)).all();
   }
 
-  createWorker(w: InsertWorker) {
+  createWorker(w: InsertWorker & { passwordHash?: string }) {
     return db.insert(workers).values({
       ...w,
       statut: "nouveau",

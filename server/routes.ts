@@ -118,6 +118,142 @@ app.get("/api/public/site", (_req, res) => {
   app.get("/api/public/activities", (_req, res) => res.json(storage.listActivities(false)));
   app.get("/api/public/publications", (_req, res) => res.json(storage.listPublications(false)));
 
+
+  // ---------- Interactions des publications ----------
+  const publicationVisitorSchema = z.string()
+    .min(16).max(100).regex(/^[a-zA-Z0-9_-]+$/);
+
+  const publicationIdSchema = z.coerce.number()
+    .int().positive().max(Number.MAX_SAFE_INTEGER);
+
+  const publicationCommentSchema = z.object({
+    name: z.string().trim().min(2).max(60),
+    content: z.string().trim().min(1).max(1500),
+  });
+
+  function publicationVisitor(req: Request) {
+    const parsed = publicationVisitorSchema.safeParse(
+      req.headers["x-visitor-id"]
+    );
+    if (!parsed.success) return null;
+
+    return crypto.createHash("sha256")
+      .update("publication-visitor:" + parsed.data)
+      .digest("hex");
+  }
+
+  app.get("/api/public/publications/:id/social", (req, res) => {
+    const id = publicationIdSchema.safeParse(req.params.id);
+    const visitor = publicationVisitor(req);
+
+    if (!id.success || !visitor) {
+      return res.status(400).json({ message: "Requête invalide." });
+    }
+    if (!storage.getPublishedPublication(id.data)) {
+      return res.status(404).json({ message: "Publication introuvable." });
+    }
+
+    res.set("Cache-Control", "no-store");
+    res.json(storage.publicationSocial(id.data, visitor));
+  });
+
+  app.put("/api/public/publications/:id/like", (req, res) => {
+    const id = publicationIdSchema.safeParse(req.params.id);
+    const visitor = publicationVisitor(req);
+    const body = z.object({ liked: z.boolean() }).safeParse(req.body);
+
+    if (!id.success || !visitor || !body.success) {
+      return res.status(400).json({ message: "Requête invalide." });
+    }
+    if (!storage.getPublishedPublication(id.data)) {
+      return res.status(404).json({ message: "Publication introuvable." });
+    }
+
+    res.json(storage.setPublicationLike(
+      id.data, visitor, body.data.liked
+    ));
+  });
+
+  app.get("/api/public/publications/:id/comments", (req, res) => {
+    const id = publicationIdSchema.safeParse(req.params.id);
+    const before = publicationIdSchema.optional().safeParse(
+      req.query.before
+    );
+
+    if (!id.success || !before.success) {
+      return res.status(400).json({ message: "Requête invalide." });
+    }
+    if (!storage.getPublishedPublication(id.data)) {
+      return res.status(404).json({ message: "Publication introuvable." });
+    }
+
+    res.set("Cache-Control", "no-store");
+    res.json(storage.listPublicationComments(id.data, before.data));
+  });
+
+  app.post("/api/public/publications/:id/comments", (req, res) => {
+    const id = publicationIdSchema.safeParse(req.params.id);
+    const visitor = publicationVisitor(req);
+    const body = publicationCommentSchema.safeParse(req.body);
+
+    if (!id.success || !visitor) {
+      return res.status(400).json({ message: "Requête invalide." });
+    }
+    if (!body.success) {
+      return res.status(400).json(zErr(body.error));
+    }
+    if (!storage.getPublishedPublication(id.data)) {
+      return res.status(404).json({ message: "Publication introuvable." });
+    }
+
+    const comment = storage.addPublicationComment(
+      id.data, visitor, body.data.name, body.data.content
+    );
+
+    if (!comment) {
+      res.set("Retry-After", "30");
+      return res.status(429).json({
+        message: "Patientez 30 secondes entre deux commentaires.",
+      });
+    }
+
+    res.status(201).json(comment);
+  });
+
+  app.delete(
+    "/api/admin/publication-comments/:id",
+    requireAdmin,
+    (req, res) => {
+      const id = publicationIdSchema.safeParse(req.params.id);
+      if (!id.success) {
+        return res.status(400).json({ message: "Identifiant invalide." });
+      }
+      if (!storage.deletePublicationComment(id.data)) {
+        return res.status(404).json({ message: "Commentaire introuvable." });
+      }
+      res.json({ ok: true });
+    }
+  );
+
+
+  app.get(
+    "/api/admin/publications/:id/comments",
+    requireAdmin,
+    (req, res) => {
+      const id = publicationIdSchema.safeParse(req.params.id);
+      const before = publicationIdSchema.optional().safeParse(
+        req.query.before
+      );
+
+      if (!id.success || !before.success) {
+        return res.status(400).json({ message: "Requête invalide." });
+      }
+
+      res.set("Cache-Control", "no-store");
+      res.json(storage.listPublicationComments(id.data, before.data));
+    }
+  );
+
   app.get("/api/admin/publications", requireAdmin, (_req, res) => res.json(storage.listPublications(true)));
 
   app.post("/api/admin/publications", requireAdmin, (req, res) => {
