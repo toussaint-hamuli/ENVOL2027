@@ -286,7 +286,7 @@ export const insertPublicationSchema = createInsertSchema(publications, {
   mediaUrl: optUrl,
   position: z.number().int().min(0).max(999).default(0),
   published: z.boolean().default(true),
-});
+}).omit({ id: true, createdAt: true });
 
 export type Publication = typeof publications.$inferSelect;
 export type InsertPublication = z.infer<typeof insertPublicationSchema>;
