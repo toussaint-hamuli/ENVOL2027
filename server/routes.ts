@@ -1,6 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import express from "express";
 import { v2 as cloudinary } from "cloudinary";
+import { Readable } from "node:stream";
 import type { Server } from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -748,6 +749,43 @@ app.get("/api/public/site", (_req, res) => {
     }
   );
 });
+
+  app.post("/api/admin/upload-media", requireAdmin, express.raw({ type: () => true, limit: "200mb" }), (req, res) => {
+    const file = req.body as Buffer;
+    const contentType = String(req.headers["content-type"] || "");
+
+    if (!file || !file.length) {
+      return res.status(400).json({ message: "Fichier requis." });
+    }
+
+    const isVideo = contentType.startsWith("video/");
+    const isImage = contentType.startsWith("image/");
+
+    if (!isVideo && !isImage) {
+      return res.status(400).json({ message: "Choisissez une photo ou une vidéo." });
+    }
+
+    cloudinary.config({
+      cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+      api_key: process.env.CLOUDINARY_API_KEY,
+      api_secret: process.env.CLOUDINARY_API_SECRET,
+    });
+
+    const upload = cloudinary.uploader.upload_stream(
+      {
+        folder: "envol2027",
+        resource_type: isVideo ? "video" : "image",
+      },
+      (error, result) => {
+        if (error || !result?.secure_url) {
+          return res.status(500).json({ message: "Envoi du fichier impossible." });
+        }
+        res.json({ url: result.secure_url, mediaType: isVideo ? "video" : "image" });
+      }
+    );
+
+    Readable.from(file).pipe(upload);
+  });
 
   // Settings
   app.get("/api/admin/settings", (_req, res) => res.json(storage.getSettings()));

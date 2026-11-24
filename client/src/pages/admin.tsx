@@ -341,6 +341,80 @@ function PasswordChange() {
 
 // ---------- Announcements ----------
 const emptyAnn = { title: "", date: new Date().toISOString().slice(0, 10), lieu: "", tag: "Formation", description: "", image: "", published: true };
+function MediaPicker({
+  value,
+  mediaType,
+  onChange,
+  testId = "input-publication-media",
+}: {
+  value: string;
+  mediaType: "image" | "video";
+  onChange: (url: string, type: "image" | "video") => void;
+  testId?: string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const t = useErrToast();
+
+  async function pick(file?: File) {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/upload-media`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${getAuthToken() || ""}`,
+          "Content-Type": file.type || "application/octet-stream",
+        },
+        body: file,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || "Envoi du fichier impossible.");
+      onChange(data.url, file.type.startsWith("video/") ? "video" : "image");
+    } catch (e) {
+      t.err(e as Error);
+    } finally {
+      setBusy(false);
+      if (ref.current) ref.current.value = "";
+    }
+  }
+
+  return (
+    <div>
+      <div className="flex items-center gap-3">
+        <div className="h-24 w-32 shrink-0 overflow-hidden rounded-xl bg-muted border border-border">
+          {value && mediaType === "video" ? (
+            <video src={img(value)} controls preload="metadata" className="h-full w-full object-cover" />
+          ) : value ? (
+            <img src={img(value)} alt="" className="h-full w-full object-cover" />
+          ) : null}
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => ref.current?.click()}
+            className={btnGhost}
+            disabled={busy}
+            data-testid={`button-${testId}`}
+          >
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+            {value ? "Remplacer" : "Choisir une photo ou vidéo"}
+          </button>
+          <span className="text-xs text-muted-foreground">Photo ou vidéo depuis votre téléphone</span>
+        </div>
+      </div>
+      <input
+        ref={ref}
+        type="file"
+        accept="image/*,video/*"
+        className="hidden"
+        onChange={(e) => pick(e.target.files?.[0])}
+        data-testid={testId}
+      />
+    </div>
+  );
+}
+
 function PublicationsAdmin() {
   const t = useErrToast();
   const [open, setOpen] = useState(false);
@@ -459,9 +533,17 @@ function PublicationsAdmin() {
                 <option value="video">Vidéo</option>
               </select>
             </Field>
-            <Field label={mediaType === "video" ? "Lien de la vidéo" : "Photo"} hint={mediaType === "video" ? "Colle le lien direct de la vidéo (MP4 ou lien Cloudinary)." : undefined}>
-              <Input value={mediaUrl} onChange={(e) => setMediaUrl(e.target.value)} placeholder={mediaType === "video" ? "https://…" : "https://…"} data-testid="input-publication-media" />
-            </Field>
+            <Field label="Photo ou vidéo">
+                <MediaPicker
+                  value={mediaUrl}
+                  mediaType={mediaType}
+                  onChange={(url, type) => {
+                    setMediaUrl(url);
+                    setMediaType(type);
+                  }}
+                  testId="input-publication-media"
+                />
+              </Field>
             <Field label="Ordre d’affichage">
               <Input type="number" min={0} value={position} onChange={(e) => setPosition(Number(e.target.value || 0))} data-testid="input-publication-position" />
             </Field>
