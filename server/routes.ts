@@ -890,14 +890,6 @@ app.get("/api/public/site", (_req, res) => {
     if (!telephone) {
       return res.status(400).json({ message: "Le numéro WhatsApp est requis." });
     }
-
-    const account = storage.getTicketAccount(telephone);
-
-    if (!account) {
-      return res.status(400).json({ message: "Créez d’abord votre compte billets dans Mes billets." });
-    }
-
-
     const parsed = insertParticipantSchema.safeParse(req.body);
 
     if (!parsed.success) {

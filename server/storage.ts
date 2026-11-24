@@ -706,8 +706,16 @@ export class DatabaseStorage {
 
   // ---------- Billetterie ----------
 
+  normalizePhoneNumber(telephone: string) {
+    const digits = telephone.replace(/[^0-9]/g, "");
+    if (digits.length === 10 && digits.startsWith("0")) {
+      return `243${digits.slice(1)}`;
+    }
+    return digits;
+  }
+
   ensureTicketAccount(telephone: string, codeHash: string) {
-    const normalized = telephone.trim();
+    const normalized = this.normalizePhoneNumber(telephone);
     const existing = db.select().from(ticketAccounts)
       .where(eq(ticketAccounts.telephone, normalized))
       .get();
@@ -726,7 +734,7 @@ export class DatabaseStorage {
 
   getTicketAccount(telephone: string) {
     return db.select().from(ticketAccounts)
-      .where(eq(ticketAccounts.telephone, telephone.trim()))
+      .where(eq(ticketAccounts.telephone, this.normalizePhoneNumber(telephone)))
       .get();
   }
 
@@ -866,7 +874,7 @@ export class DatabaseStorage {
   }
 
   listTicketsByPhone(telephone: string) {
-    const normalized = telephone.trim();
+    const normalized = this.normalizePhoneNumber(telephone);
     if (!normalized) return [];
 
     return sqlite.prepare(`
@@ -880,7 +888,7 @@ export class DatabaseStorage {
       FROM participants p
       JOIN registrations r ON r.participant_id = p.id
       JOIN activities a ON a.id = r.activity_id
-      WHERE p.telephone = ?
+      WHERE REPLACE(REPLACE(REPLACE(REPLACE(p.telephone, '+', ''), ' ', ''), '-', ''), '(', '') = ?
       ORDER BY r.created_at DESC
     `).all(normalized) as any[];
   }

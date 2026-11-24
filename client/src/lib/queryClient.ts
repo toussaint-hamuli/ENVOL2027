@@ -45,10 +45,18 @@ function headers(json: boolean): Record<string, string> {
   return h;
 }
 
-export async function apiRequest(method: string, url: string, data?: unknown | undefined): Promise<Response> {
+export async function apiRequest(
+  method: string,
+  url: string,
+  data?: unknown | undefined,
+  options?: { headers?: Record<string, string> },
+): Promise<Response> {
   const res = await fetch(`${API_BASE}${url}`, {
     method,
-    headers: headers(!!data),
+    headers: {
+      ...headers(!!data),
+      ...(options?.headers || {}),
+    },
     body: data ? JSON.stringify(data) : undefined,
   });
   await throwIfResNotOk(res);
