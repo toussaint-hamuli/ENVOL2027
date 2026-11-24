@@ -825,14 +825,7 @@ app.get("/api/public/site", (_req, res) => {
     storage.assignWorkerToDepartment(w.id, department.id, "chef", position);
     res.json({ ok: true });
   });
-  app.post("/api/admin/workers/:id/chief", requireAdmin, (req: any, res: any) => {
-    const worker: any = (storage as any).getWorker(Number(req.params.id));
-    if (!worker) return res.status(404).json({ message: "Ouvrier introuvable." });
-    const department: any = (storage as any).getDepartment(worker.departmentId);
-    if (!department) return res.status(400).json({ message: "Département introuvable pour cet ouvrier." });
-    storage.assignWorkerToDepartment(worker.id, department.id, "chef", "");
-    res.json({ ok: true });
-  });
+  
 
   app.post("/api/admin/workers/:id/password", requireAdmin, (req, res) => {
     const password = String((req.body || {}).password || "");
