@@ -1,12 +1,13 @@
 import {
-  admins, settings, slides, announcements, activities,
+  admins, settings, slides, publications, announcements, activities,
   suggestions, workers, contributions,
-  participants, registrations, attendance,
+  participants, registrations,
+  ticketAccounts, attendance,
   scannerDevices, scanLogs,
 } from "@shared/schema";
 
 import type {
-  Admin, Slide, Announcement, InsertAnnouncement,
+  Admin, Slide, Publication, InsertPublication, Announcement, InsertAnnouncement,
   Activity, InsertActivity, Suggestion,
   Worker, InsertWorker, Contribution,
   InsertContribution, SiteSettings,
@@ -34,6 +35,17 @@ CREATE TABLE IF NOT EXISTS admins (
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS publications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  media_type TEXT NOT NULL DEFAULT 'image',
+  media_url TEXT NOT NULL DEFAULT '',
+  position INTEGER NOT NULL DEFAULT 0,
+  published INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS slides (
@@ -150,6 +162,13 @@ CREATE TABLE IF NOT EXISTS participants (
   eglise TEXT NOT NULL DEFAULT '',
   telephone TEXT NOT NULL,
   dedupe_key TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ticket_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  telephone TEXT NOT NULL UNIQUE,
+  code_hash TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
 
@@ -280,6 +299,31 @@ export class DatabaseStorage {
 
   deleteSlide(id: number) {
     db.delete(slides).where(eq(slides.id, id)).run();
+  }
+
+  listPublications(includeDrafts = false): Publication[] {
+    const query = db.select().from(publications);
+
+    return (includeDrafts
+      ? query
+      : query.where(eq(publications.published, true)))
+      .orderBy(asc(publications.position), desc(publications.id)).all();
+  }
+
+  createPublication(a: InsertPublication) {
+    return db.insert(publications).values({
+      ...a,
+      createdAt: Date.now(),
+    }).returning().get();
+  }
+
+  updatePublication(id: number, a: Partial<InsertPublication>) {
+    return db.update(publications).set(a)
+      .where(eq(publications.id, id)).returning().get();
+  }
+
+  deletePublication(id: number) {
+    db.delete(publications).where(eq(publications.id, id)).run();
   }
 
   listAnnouncements(includeDrafts = false): Announcement[] {
@@ -662,6 +706,30 @@ export class DatabaseStorage {
 
   // ---------- Billetterie ----------
 
+  ensureTicketAccount(telephone: string, codeHash: string) {
+    const normalized = telephone.trim();
+    const existing = db.select().from(ticketAccounts)
+      .where(eq(ticketAccounts.telephone, normalized))
+      .get();
+
+    if (existing) return existing;
+
+    return db.insert(ticketAccounts)
+      .values({
+        telephone: normalized,
+        codeHash,
+        createdAt: Date.now(),
+      })
+      .returning()
+      .get();
+  }
+
+  getTicketAccount(telephone: string) {
+    return db.select().from(ticketAccounts)
+      .where(eq(ticketAccounts.telephone, telephone.trim()))
+      .get();
+  }
+
   createParticipant(data: InsertParticipant): {
     participant: Participant;
     created: boolean;
@@ -795,6 +863,26 @@ export class DatabaseStorage {
       WHERE a.id = ?
       ORDER BY at.scanned_at DESC, at.id DESC
     `).all(activityId) as any[];
+  }
+
+  listTicketsByPhone(telephone: string) {
+    const normalized = telephone.trim();
+    if (!normalized) return [];
+
+    return sqlite.prepare(`
+      SELECT
+        r.ticket_code AS ticketCode,
+        r.status,
+        a.title AS activityTitle,
+        a.date AS activityDate,
+        a.lieu AS activityLieu,
+        a.theme AS activityTheme
+      FROM participants p
+      JOIN registrations r ON r.participant_id = p.id
+      JOIN activities a ON a.id = r.activity_id
+      WHERE p.telephone = ?
+      ORDER BY r.created_at DESC
+    `).all(normalized) as any[];
   }
 
   getTicketByCode(ticketCode: string) {

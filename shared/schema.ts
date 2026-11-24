@@ -28,6 +28,19 @@ export const settings = sqliteTable("settings", {
   value: text("value").notNull(),
 });
 
+export const publications = sqliteTable("publications", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  title: text("title").notNull().default(""),
+  content: text("content").notNull().default(""),
+  mediaType: text("media_type").notNull().default("image"),
+  mediaUrl: text("media_url").notNull().default(""),
+  position: integer("position").notNull().default(0),
+  published: integer("published", { mode: "boolean" })
+    .notNull()
+    .default(true),
+  createdAt: integer("created_at").notNull(),
+});
+
 export const slides = sqliteTable("slides", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   image: text("image").notNull(),
@@ -176,6 +189,19 @@ export const participants = sqliteTable(
   ]
 );
 
+export const ticketAccounts = sqliteTable(
+  "ticket_accounts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    telephone: text("telephone").notNull().unique(),
+    codeHash: text("code_hash").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("ticket_accounts_telephone_unique").on(table.telephone),
+  ]
+);
+
 export const registrations = sqliteTable(
   "registrations",
   {
@@ -252,6 +278,18 @@ const optUrl = z.string()
   .default("");
 
 const waRegex = WA_REGEX;
+
+export const insertPublicationSchema = createInsertSchema(publications, {
+  title: z.string().trim().max(160).default(""),
+  content: z.string().trim().max(2000).default(""),
+  mediaType: z.enum(["image", "video"]).default("image"),
+  mediaUrl: optUrl,
+  position: z.number().int().min(0).max(999).default(0),
+  published: z.boolean().default(true),
+});
+
+export type Publication = typeof publications.$inferSelect;
+export type InsertPublication = z.infer<typeof insertPublicationSchema>;
 
 export const insertAnnouncementSchema = createInsertSchema(announcements, {
   title: z.string().trim().min(3, "Titre trop court").max(140),
@@ -467,6 +505,10 @@ export type SiteSettings = {
   valeurs: string;
   histoireJeunesse: string;
   histoireEglise: string;
-  team: TeamMember[];
+    homePresentationEnabled: boolean;
+  homePresentationTitle: string;
+  homePresentationContent: string;
+  homePresentationImage: string;
+team: TeamMember[];
   suggestionGoal: number;
 };

@@ -1,4 +1,4 @@
-import { MapPin, Mail, BookOpen, Church } from "lucide-react";
+import { MapPin, Mail, BookOpen, Church, Eye, Flag, Target, Heart } from "lucide-react";
 import { SiWhatsapp } from "@/components/SocialIcons";
 import { PageHero } from "@/components/Layout";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,6 +24,33 @@ export default function AProposPage() {
             </div>
           </article>
         ))}
+      </section>
+      <section className="mx-auto max-w-6xl px-4 sm:px-6 py-12 md:py-16">
+        <div className="max-w-2xl">
+          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-orange">ENVOL</p>
+          <h2 className="mt-2 text-3xl md:text-4xl font-bold text-nuit">La plus grande activité de l’année</h2>
+          <p className="mt-3 text-lg text-muted-foreground">La conférence ENVOL est le moment fort de la Jeunesse Au Seuil de la Vie : quelques jours pour prendre de la hauteur, comme l’aigle d’Ésaïe 40:31.</p>
+        </div>
+        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            { t: "Vision", icon: Eye, v: s?.vision },
+            { t: "Mission", icon: Flag, v: s?.mission },
+            { t: "Objectif", icon: Target, v: s?.objectif },
+            { t: "Valeurs", icon: Heart, v: s?.valeurs },
+          ].map((c, idx) => (
+            <article key={c.t} className="rounded-2xl bg-white p-6 shadow-soft border border-card-border" data-testid={`card-envol-${idx}`}>
+              <span className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl ${idx % 2 ? "bg-jaune text-nuit" : "bg-nuit text-jaune"}`}><c.icon className="h-6 w-6" /></span>
+              <h3 className="mt-5 text-xl font-bold text-nuit">{c.t}</h3>
+              {isLoading ? <Skeleton className="mt-3 h-4" /> : <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{c.v}</p>}
+            </article>
+          ))}
+        </div>
+        <div className="mt-8 rounded-2xl bg-nuit p-6 text-white">
+          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-jaune">Conférence ENVOL</p>
+          <p className="mt-2 text-xl font-bold">{s?.editionTitle}</p>
+          <p className="mt-2 text-white/80">{s?.conferenceDates} · {s?.conferenceLieu}</p>
+          <p className="mt-3 text-jaune font-semibold">« {s?.devise} »</p>
+        </div>
       </section>
       <section className="bg-white/60 border-y border-border">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 py-12 md:py-16">

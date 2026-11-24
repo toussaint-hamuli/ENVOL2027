@@ -11,6 +11,7 @@ import { z } from "zod";
 import { storage } from "./storage";
 import { seedIfEmpty } from "./seed";
 import {
+  insertPublicationSchema,
   insertAnnouncementSchema, insertActivitySchema, insertSuggestionSchema,
   insertWorkerSchema, insertContributionSchema, insertParticipantSchema,
 } from "@shared/schema";
@@ -32,6 +33,24 @@ function verifyPassword(pw: string, stored: string) {
 // Session tokens kept in memory, sent via Authorization header (no cookies => not exposed to CSRF).
 const sessions = new Map<string, { adminId: number; username: string; exp: number }>();
 const SESSION_TTL = 1000 * 60 * 60 * 8;
+
+const ticketSessions = new Map<string, { telephone: string; exp: number }>();
+const TICKET_SESSION_TTL = 1000 * 60 * 60 * 24 * 7;
+
+function getTicketSession(req: Request) {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const session = token ? ticketSessions.get(token) : undefined;
+
+  if (!session || session.exp < Date.now()) {
+    if (token) ticketSessions.delete(token);
+    return null;
+  }
+
+  return { token, telephone: session.telephone };
+}
+
+
 
 function requireAdmin(req: Request, res: Response, next: NextFunction) {
   const h = req.headers.authorization || "";
@@ -96,6 +115,49 @@ app.get("/api/public/site", (_req, res) => {
   });
   app.get("/api/public/announcements", (_req, res) => res.json(storage.listAnnouncements(false)));
   app.get("/api/public/activities", (_req, res) => res.json(storage.listActivities(false)));
+  app.get("/api/public/publications", (_req, res) => res.json(storage.listPublications(false)));
+
+  app.get("/api/admin/publications", requireAdmin, (_req, res) => res.json(storage.listPublications(true)));
+
+  app.post("/api/admin/publications", requireAdmin, (req, res) => {
+    const parsed = insertPublicationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.issues[0]?.message || "Données invalides." });
+    }
+    try {
+      res.status(201).json(storage.createPublication(parsed.data));
+    } catch {
+      res.status(500).json({ message: "Impossible de créer la publication." });
+    }
+  });
+
+  app.patch("/api/admin/publications/:id", requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = insertPublicationSchema.partial().safeParse(req.body);
+    if (!Number.isInteger(id) || !parsed.success) {
+      return res.status(400).json({ message: "Publication ou données invalides." });
+    }
+    try {
+      const updated = storage.updatePublication(id, parsed.data);
+      if (!updated) return res.status(404).json({ message: "Publication introuvable." });
+      res.json(updated);
+    } catch {
+      res.status(500).json({ message: "Impossible de modifier la publication." });
+    }
+  });
+
+  app.delete("/api/admin/publications/:id", requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      return res.status(400).json({ message: "Identifiant invalide." });
+    }
+    try {
+      storage.deletePublication(id);
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ message: "Impossible de supprimer la publication." });
+    }
+  });
   app.get("/api/public/suggestions", (_req, res) => {
     const list = storage.listSuggestions("approved").map(({ status, ...s }) => s);
     res.json({ items: list, total: list.length, goal: storage.getSettings().suggestionGoal || 100 });
@@ -830,6 +892,19 @@ app.get("/api/public/site", (_req, res) => {
   // ---------- Billetterie ----------
 
   app.post("/api/public/participants", (req, res) => {
+    const telephone = String(req.body?.telephone || "").trim();
+
+    if (!telephone) {
+      return res.status(400).json({ message: "Le numéro WhatsApp est requis." });
+    }
+
+    const account = storage.getTicketAccount(telephone);
+
+    if (!account) {
+      return res.status(400).json({ message: "Créez d’abord votre compte billets dans Mes billets." });
+    }
+
+
     const parsed = insertParticipantSchema.safeParse(req.body);
 
     if (!parsed.success) {
@@ -854,7 +929,7 @@ app.get("/api/public/site", (_req, res) => {
       });
     }
 
-    const { participant } = storage.createParticipant(parsed.data);
+        const { participant } = storage.createParticipant(parsed.data);
     const { registration } = storage.createRegistration(
       participant.id,
       activityId
@@ -874,6 +949,93 @@ app.get("/api/public/site", (_req, res) => {
         lieu: activity.lieu,
       },
     });
+  });
+
+  app.post("/api/public/my-tickets/register", (req, res) => {
+    const telephone = String(req.body?.telephone || "").trim();
+    const code = String(req.body?.code || "");
+    const code2 = String(req.body?.code2 || "");
+
+    if (!telephone) {
+      return res.status(400).json({ message: "Numéro WhatsApp requis." });
+    }
+
+    if (code.length < 8) {
+      return res.status(400).json({ message: "Le code de sécurité doit contenir au moins 8 caractères." });
+    }
+
+    if (code !== code2) {
+      return res.status(400).json({ message: "Les deux codes ne correspondent pas." });
+    }
+
+    const existing = storage.getTicketAccount(telephone);
+
+    if (existing) {
+      return res.status(409).json({ message: "Un compte existe déjà avec ce numéro." });
+    }
+
+    storage.ensureTicketAccount(telephone, hashPassword(code));
+
+    const token = crypto.randomBytes(32).toString("hex");
+    ticketSessions.set(token, {
+      telephone,
+      exp: Date.now() + TICKET_SESSION_TTL,
+    });
+
+    res.status(201).json({ token, telephone });
+  });
+
+  app.post("/api/public/my-tickets/login", (req, res) => {
+    const telephone = String(req.body?.telephone || "").trim();
+    const code = String(req.body?.code || "");
+
+    if (!telephone || !code) {
+      return res.status(400).json({ message: "Numéro WhatsApp et code de sécurité requis." });
+    }
+
+    const account = storage.getTicketAccount(telephone);
+
+    if (!account || !verifyPassword(code, account.codeHash)) {
+      return res.status(401).json({ message: "Numéro ou code de sécurité incorrect." });
+    }
+
+    const token = crypto.randomBytes(32).toString("hex");
+    ticketSessions.set(token, {
+      telephone,
+      exp: Date.now() + TICKET_SESSION_TTL,
+    });
+
+    res.json({ token, telephone });
+  });
+
+  app.get("/api/public/my-tickets", (req, res) => {
+    const session = getTicketSession(req);
+
+    if (!session) {
+      return res.status(401).json({ message: "Connexion requise." });
+    }
+
+    const tickets = storage.listTicketsByPhone(session.telephone).map((ticket: any) => ({
+      ticketCode: ticket.ticketCode,
+      status: ticket.status,
+      activity: {
+        title: ticket.activityTitle,
+        date: ticket.activityDate,
+        lieu: ticket.activityLieu,
+        theme: ticket.activityTheme,
+      },
+    }));
+
+    res.json(tickets);
+  });
+
+  app.post("/api/public/my-tickets/logout", (req, res) => {
+    const header = req.headers.authorization || "";
+    const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+
+    if (token) ticketSessions.delete(token);
+
+    res.json({ ok: true });
   });
 
   app.get("/api/public/tickets/:ticketCode", (req, res) => {
@@ -1298,7 +1460,7 @@ app.get("/api/public/site", (_req, res) => {
     }
     const csv = rows
       .map((r) => r.map((v) => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(","))
-      .join("\n");
+      .join("\n")
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", 'attachment; filename="participants-scannes.csv"');
     res.send("\uFEFF" + csv);

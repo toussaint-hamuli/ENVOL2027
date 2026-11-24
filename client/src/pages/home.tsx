@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, CalendarDays, MapPin, Eye, Target, Flag, Heart, Sparkles, Users, HandHeart } from "lucide-react";
+import { ArrowRight, CalendarDays, MapPin, Sparkles, Users, HandHeart } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ParticipateButton, useParticipate } from "@/components/Layout";
 import { useSite, img, smImg } from "@/lib/site";
 import { AnnouncementCard } from "./annonces";
-import type { Activity, Announcement } from "@shared/schema";
+import type { Activity, Announcement, Publication } from "@shared/schema";
 
 function HeroSlider() {
   const { data } = useSite();
@@ -96,31 +96,65 @@ function InfoStrip() {
   );
 }
 
-function Presentation() {
-  const { data, isLoading } = useSite();
+function HomePresentation() {
+  const { data } = useSite();
   const s = data?.settings;
-  const cards = [
-    { k: "vision", t: "Vision", icon: Eye, v: s?.vision },
-    { k: "mission", t: "Mission", icon: Flag, v: s?.mission },
-    { k: "objectif", t: "Objectif", icon: Target, v: s?.objectif },
-    { k: "valeurs", t: "Valeurs", icon: Heart, v: s?.valeurs },
-  ];
+
+  if (!s?.homePresentationEnabled) return null;
+
   return (
-    <section className="mx-auto max-w-6xl px-4 sm:px-6 py-16 md:py-24">
-      <div className="max-w-2xl">
-        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-orange">Présentation</p>
-        <h2 className="mt-2 text-3xl md:text-4xl font-bold text-nuit">Prendre son envol, ensemble</h2>
-        <p className="mt-3 text-muted-foreground text-lg">« Ils prennent le vol comme les aigles ; ils courent, et ne se lassent point. » – Ésaïe 40:31</p>
+    <section className="mx-auto max-w-6xl px-4 sm:px-6 py-16 md:py-20">
+      <div className="grid items-center gap-8 md:grid-cols-2">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-orange">Présentation</p>
+          <h2 className="mt-2 text-3xl md:text-4xl font-bold text-nuit">
+            {s.homePresentationTitle || "ENVOL 2027"}
+          </h2>
+          <div className="mt-4 space-y-3 text-muted-foreground text-lg">
+            {(s.homePresentationContent || "").split("\n\n").filter(Boolean).map((paragraph, i) => (
+              <p key={i}>{paragraph}</p>
+            ))}
+          </div>
+        </div>
+        {s.homePresentationImage && (
+          <img
+            src={img(s.homePresentationImage)}
+            alt={s.homePresentationTitle || "Présentation ENVOL"}
+            loading="lazy"
+            className="h-72 w-full rounded-3xl object-cover shadow-soft md:h-96"
+          />
+        )}
       </div>
-      <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-        {cards.map((c, idx) => (
-          <article key={c.k} className="group rounded-2xl bg-white p-6 shadow-soft border border-card-border transition hover:-translate-y-1 hover:shadow-soft-lg" data-testid={`card-${c.k}`}>
-            <span className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl ${idx % 2 ? "bg-jaune text-nuit" : "bg-nuit text-jaune"}`}><c.icon className="h-6 w-6" /></span>
-            <h3 className="mt-5 text-xl font-bold text-nuit">{c.t}</h3>
-            {isLoading ? <div className="mt-3 space-y-2"><Skeleton className="h-4" /><Skeleton className="h-4 w-4/5" /></div>
-              : <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{c.v}</p>}
-          </article>
-        ))}
+    </section>
+  );
+}
+
+function Publications() {
+  const { data, isLoading } = useQuery<Publication[]>({ queryKey: ["/api/public/publications"] });
+  const list = data ?? [];
+  if (!isLoading && list.length === 0) return null;
+  return (
+    <section className="mx-auto max-w-6xl px-4 sm:px-6 py-16 md:py-20">
+      <div className="max-w-2xl">
+        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-orange">Publications</p>
+        <h2 className="mt-2 text-3xl md:text-4xl font-bold text-nuit">Actualités en images et vidéos</h2>
+        <p className="mt-3 text-muted-foreground text-lg">Découvrez les moments forts, les préparatifs et la vie de la jeunesse.</p>
+      </div>
+      <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {isLoading ? [0, 1, 2].map((k) => <Skeleton key={k} className="h-80 rounded-2xl" />)
+          : list.map((pub) => (
+            <article key={pub.id} className="overflow-hidden rounded-2xl bg-white shadow-soft border border-card-border" data-testid={`publication-${pub.id}`}>
+              {pub.mediaType === "video" ? (
+                <video src={img(pub.mediaUrl)} controls playsInline preload="metadata" className="h-56 w-full bg-nuit object-cover" />
+              ) : (
+                <img src={img(pub.mediaUrl)} alt={pub.title || "Publication ENVOL"} loading="lazy" className="h-56 w-full object-cover" />
+              )}
+              <div className="p-5">
+                {pub.title && <h3 className="text-lg font-bold text-nuit">{pub.title}</h3>}
+                {pub.content && <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{pub.content}</p>}
+              </div>
+            </article>
+          ))}
       </div>
     </section>
   );
@@ -145,48 +179,6 @@ function LatestAnnouncements() {
           {isLoading ? [0, 1, 2].map((k) => <Skeleton key={k} className="h-80 rounded-2xl" />)
             : list.map((a) => <AnnouncementCard key={a.id} a={a} />)}
         </div>
-      </div>
-    </section>
-  );
-}
-
-function Publications() {
-  const { data, isLoading } = useQuery<Announcement[]>({ queryKey: ["/api/public/announcements"] });
-  const list = (data ?? []).slice(0, 2);
-
-  return (
-    <section className="mx-auto max-w-6xl px-4 sm:px-6 py-16 md:py-20">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-orange">Publications</p>
-          <h2 className="mt-2 text-3xl md:text-4xl font-bold text-nuit">Actualités de la jeunesse</h2>
-          <p className="mt-2 text-muted-foreground">Les deux publications les plus récentes.</p>
-        </div>
-        <Link href="/annonces" className="inline-flex items-center gap-2 font-semibold text-nuit hover:text-orange" data-testid="link-publications">
-          Voir toutes les publications <ArrowRight className="h-4 w-4" />
-        </Link>
-      </div>
-
-      <div className="mt-8 grid gap-6 lg:grid-cols-2">
-        {isLoading ? [0, 1].map((k) => <Skeleton key={k} className="h-96 rounded-2xl" />)
-          : list.map((a) => (
-            <article key={a.id} className="overflow-hidden rounded-2xl bg-white shadow-soft border border-card-border">
-              {a.image ? (
-                <img src={img(a.image)} alt={a.title} loading="lazy" decoding="async" className="h-64 w-full object-cover" />
-              ) : (
-                <div className="h-32 w-full bg-jaune/20" />
-              )}
-              <div className="p-5 sm:p-6">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-muted-foreground">
-                  <span className="rounded-full bg-jaune/20 px-3 py-1 text-orange">{a.tag}</span>
-                  <span>{a.date}</span>
-                  {a.lieu ? <span>· {a.lieu}</span> : null}
-                </div>
-                <h3 className="mt-3 text-xl font-bold text-nuit">{a.title}</h3>
-                <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{a.description}</p>
-              </div>
-            </article>
-          ))}
       </div>
     </section>
   );
@@ -228,9 +220,8 @@ export default function Home() {
     <>
       <HeroSlider />
       <InfoStrip />
-      <Presentation />
-      <LatestAnnouncements />
       <Publications />
+      <LatestAnnouncements />
       <CtaParticipate />
     </>
   );

@@ -17,7 +17,7 @@ import { EagleMark } from "@/components/Logo";
 import { apiRequest, queryClient, setAuthToken, API_BASE, getAuthToken } from "@/lib/queryClient";
 import { img, compressImage, dateBadge, longDate, relTime, waLink, ext } from "@/lib/site";
 import { DEPARTEMENTS, ACT_CATS } from "@shared/constants";
-import type { Announcement, Activity, Suggestion, Worker, Contribution, Slide, SiteSettings, TeamMember } from "@shared/schema";
+import type { Announcement, Activity, Publication, Suggestion, Worker, Contribution, Slide, SiteSettings, TeamMember } from "@shared/schema";
 
 // ---------- small UI helpers ----------
 const btn = "inline-flex items-center justify-center gap-2 rounded-xl h-10 px-4 text-sm font-semibold transition disabled:opacity-60";
@@ -270,8 +270,34 @@ function SettingsForm({ title, desc, fields, extra }: { title: string; desc?: st
       <div className="grid gap-4 md:grid-cols-2">
         {fields.map((f) => (
           <Field key={String(f.k)} label={f.label} hint={f.hint} className={f.long ? "md:col-span-2" : ""}>
-            {f.long ? <Textarea rows={5} value={draft[f.k] ?? ""} onChange={(e) => set({ [f.k]: e.target.value })} className="rounded-xl" data-testid={`input-setting-${String(f.k)}`} />
-              : <Input type={f.type || "text"} value={draft[f.k] ?? ""} onChange={(e) => set({ [f.k]: e.target.value })} className="h-11 rounded-xl" data-testid={`input-setting-${String(f.k)}`} />}
+            {f.type === "checkbox" ? (
+              <label className="inline-flex items-center gap-3">
+                <input
+                  type="checkbox"
+                  checked={Boolean(draft[f.k])}
+                  onChange={(e) => set({ [f.k]: e.target.checked })}
+                  className="h-5 w-5 rounded border-border"
+                  data-testid={`input-setting-${String(f.k)}`}
+                />
+                <span className="text-sm font-semibold text-nuit">Activée</span>
+              </label>
+            ) : f.long ? (
+              <Textarea
+                rows={5}
+                value={draft[f.k] ?? ""}
+                onChange={(e) => set({ [f.k]: e.target.value })}
+                className="rounded-xl"
+                data-testid={`input-setting-${String(f.k)}`}
+              />
+            ) : (
+              <Input
+                type={f.type || "text"}
+                value={draft[f.k] ?? ""}
+                onChange={(e) => set({ [f.k]: e.target.value })}
+                className="h-11 rounded-xl"
+                data-testid={`input-setting-${String(f.k)}`}
+              />
+            )}
           </Field>
         ))}
       </div>
@@ -315,6 +341,150 @@ function PasswordChange() {
 
 // ---------- Announcements ----------
 const emptyAnn = { title: "", date: new Date().toISOString().slice(0, 10), lieu: "", tag: "Formation", description: "", image: "", published: true };
+function PublicationsAdmin() {
+  const t = useErrToast();
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Publication | null>(null);
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [mediaType, setMediaType] = useState<"image" | "video">("image");
+  const [mediaUrl, setMediaUrl] = useState("");
+  const [position, setPosition] = useState(0);
+  const [published, setPublished] = useState(true);
+  const [deleteId, setDeleteId] = useState<number | null>(null);
+
+  const list = useQuery<Publication[]>({ queryKey: ["/api/admin/publications"] });
+  const save = useMutation({
+    mutationFn: async () => {
+      const body = { title, content, mediaType, mediaUrl, position, published };
+      if (editing) return (await apiRequest("PATCH", `/api/admin/publications/${editing.id}`, body)).json();
+      return (await apiRequest("POST", "/api/admin/publications", body)).json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/publications"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/public/publications"] });
+      setOpen(false);
+      setEditing(null);
+      setTitle("");
+      setContent("");
+      setMediaType("image");
+      setMediaUrl("");
+      setPosition(0);
+      setPublished(true);
+      t.ok(editing ? "Publication modifiée." : "Publication créée.");
+    },
+    onError: t.err,
+  });
+
+  const remove = useMutation({
+    mutationFn: async (id: number) => (await apiRequest("DELETE", `/api/admin/publications/${id}`)).json(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/publications"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/public/publications"] });
+      setDeleteId(null);
+      t.ok("Publication supprimée.");
+    },
+    onError: t.err,
+  });
+
+  function startEdit(pub: Publication) {
+    setEditing(pub);
+    setTitle(pub.title);
+    setContent(pub.content);
+    setMediaType(pub.mediaType === "video" ? "video" : "image");
+    setMediaUrl(pub.mediaUrl);
+    setPosition(pub.position);
+    setPublished(pub.published);
+    setOpen(true);
+  }
+
+  function startCreate() {
+    setEditing(null);
+    setTitle("");
+    setContent("");
+    setMediaType("image");
+    setMediaUrl("");
+    setPosition(0);
+    setPublished(true);
+    setOpen(true);
+  }
+
+  return (
+    <div className="space-y-5">
+      <Panel
+        title="Publications"
+        desc="Photos et vidéos simples affichées sur l’accueil."
+        actions={<button onClick={startCreate} className={btnPrimary} data-testid="button-new-publication"><Plus className="h-4 w-4" />Nouvelle publication</button>}
+      >
+        {list.isLoading ? <Skeleton className="h-40" /> : (list.data ?? []).length === 0 ? (
+          <p className="text-sm text-muted-foreground">Aucune publication pour le moment.</p>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {(list.data ?? []).map((pub) => (
+              <article key={pub.id} className="overflow-hidden rounded-2xl border border-card-border bg-white shadow-soft">
+                {pub.mediaType === "video" ? (
+                  <video src={img(pub.mediaUrl)} controls preload="metadata" className="h-40 w-full bg-nuit object-cover" />
+                ) : (
+                  <img src={img(pub.mediaUrl)} alt="" className="h-40 w-full object-cover" />
+                )}
+                <div className="p-4">
+                  <p className="font-bold text-nuit">{pub.title || "Publication"}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{pub.published ? "Publiée" : "Brouillon"} · Position {pub.position}</p>
+                  <div className="mt-3 flex gap-2">
+                    <button onClick={() => startEdit(pub)} className={btnGhost}><Pencil className="h-4 w-4" />Modifier</button>
+                    <button onClick={() => setDeleteId(pub.id)} className={`${btnGhost} text-destructive`}><Trash2 className="h-4 w-4" />Supprimer</button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>{editing ? "Modifier la publication" : "Nouvelle publication"}</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-4">
+            <Field label="Titre facultatif">
+              <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex. Préparation ENVOL 2027" data-testid="input-publication-title" />
+            </Field>
+            <Field label="Texte facultatif">
+              <Textarea value={content} onChange={(e) => setContent(e.target.value)} rows={4} placeholder="Écris un message court…" data-testid="input-publication-content" />
+            </Field>
+            <Field label="Type de média">
+              <select value={mediaType} onChange={(e) => setMediaType(e.target.value as "image" | "video")} className="h-11 rounded-xl border border-border bg-white px-3" data-testid="select-publication-type">
+                <option value="image">Photo</option>
+                <option value="video">Vidéo</option>
+              </select>
+            </Field>
+            <Field label={mediaType === "video" ? "Lien de la vidéo" : "Photo"} hint={mediaType === "video" ? "Colle le lien direct de la vidéo (MP4 ou lien Cloudinary)." : undefined}>
+              <Input value={mediaUrl} onChange={(e) => setMediaUrl(e.target.value)} placeholder={mediaType === "video" ? "https://…" : "https://…"} data-testid="input-publication-media" />
+            </Field>
+            <Field label="Ordre d’affichage">
+              <Input type="number" min={0} value={position} onChange={(e) => setPosition(Number(e.target.value || 0))} data-testid="input-publication-position" />
+            </Field>
+            <label className="flex items-center justify-between rounded-xl border border-border p-3">
+              <span className="font-semibold text-nuit">Publiée</span>
+              <Switch checked={published} onCheckedChange={setPublished} data-testid="switch-publication-published" />
+            </label>
+          </div>
+          <DialogFooter>
+            <button onClick={() => setOpen(false)} className={btnGhost}>Annuler</button>
+            <button onClick={() => save.mutate()} disabled={save.isPending || !mediaUrl} className={btnPrimary} data-testid="button-save-publication">
+              {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+              {editing ? "Enregistrer" : "Publier"}
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDelete open={deleteId !== null} onOpenChange={(o) => !o && setDeleteId(null)} onConfirm={() => deleteId !== null && remove.mutate(deleteId)} what="cette publication" />
+    </div>
+  );
+}
+
 function AnnouncementsAdmin() {
   const { data, isLoading } = useQuery<Announcement[]>({ queryKey: ["/api/admin/announcements"] });
   const [edit, setEdit] = useState<any>(null);
@@ -643,7 +813,12 @@ const SECTIONS: { id: SectionId; label: string; icon: any }[] = [
   { id: "dashboard", label: "Tableau de bord", icon: LayoutDashboard },
   { id: "slider", label: "Slider accueil", icon: Images },
   { id: "presentation", label: "Présentation", icon: FileText },
-  { id: "annonces", label: "Annonces", icon: Megaphone },
+  { id: "publications",
+    label: "Publications",
+    icon: Images,
+  },
+  {
+    id: "annonces", label: "Annonces", icon: Megaphone },
   { id: "activites", label: "Activités", icon: CalendarRange },
   { id: "suggestions", label: "Suggestions", icon: MessageSquareText },
   { id: "ouvriers", label: "Ouvriers", icon: Users },
@@ -702,7 +877,22 @@ export default function AdminPage() {
         <main className="p-4 sm:p-6 max-w-6xl">
           {sec === "dashboard" && <Dashboard go={setSec} />}
           {sec === "slider" && <SliderAdmin />}
-          {sec === "presentation" && <SettingsForm title="Section Présentation" desc="Textes des 4 cartes de la page d'accueil" fields={[{ k: "vision", label: "Vision", long: true }, { k: "mission", label: "Mission", long: true }, { k: "objectif", label: "Objectif", long: true }, { k: "valeurs", label: "Valeurs", long: true }]} />}
+          {sec === "presentation" && (
+            <div className="grid gap-5">
+              <SettingsForm
+                title="Présentation de l'accueil"
+                desc="Cette section apparaît avant les publications lorsque elle est activée."
+                fields={[
+                  { k: "homePresentationEnabled", label: "Afficher la section", type: "checkbox" },
+                  { k: "homePresentationTitle", label: "Titre" },
+                  { k: "homePresentationContent", label: "Texte de présentation", long: true },
+                  { k: "homePresentationImage", label: "Lien de l'image", hint: "Optionnel" },
+                ]}
+              />
+              <SettingsForm title="Section Présentation" desc="Textes des 4 cartes de la page d'accueil" fields={[{ k: "vision", label: "Vision", long: true }, { k: "mission", label: "Mission", long: true }, { k: "objectif", label: "Objectif", long: true }, { k: "valeurs", label: "Valeurs", long: true }]} />
+            </div>
+          )}
+          {sec === "publications" && <PublicationsAdmin />}
           {sec === "annonces" && <AnnouncementsAdmin />}
           {sec === "activites" && <ActivitiesAdmin />}
           {sec === "suggestions" && <SuggestionsAdmin />}

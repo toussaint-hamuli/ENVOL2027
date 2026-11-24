@@ -12,6 +12,7 @@ import AnnoncesPage from "@/pages/annonces";
 import SuggestionsPage from "@/pages/suggestions";
 import AProposPage from "@/pages/apropos";
 import ParticiperPage from "@/pages/participer";
+import MesBilletsPage from "@/pages/mes-billets";
 import OuvrierPage from "@/pages/ouvrier";
 import AdminLoginPage from "@/pages/admin-login";
 import ScanPage from "@/pages/scan";
@@ -30,6 +31,7 @@ function PublicRoutes() {
         <Route path="/suggestions" component={SuggestionsPage} />
         <Route path="/a-propos" component={AProposPage} />
         <Route path="/participer" component={ParticiperPage} />
+        <Route path="/mes-billets" component={MesBilletsPage} />
         <Route path="/ouvrier" component={OuvrierPage} />
         <Route path="/scan" component={ScanPage} />
         <Route path="/chef" component={ChefPage} />
