@@ -1,9 +1,13 @@
 import {
-  sqliteTable,
+  pgTable,
+  serial,
   text,
   integer,
+  bigint,
+  boolean,
+  primaryKey,
   uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+} from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -17,51 +21,77 @@ import {
 
 export { DEPARTEMENTS, CONTRIB_TYPES, SUGG_CATS, ACT_CATS };
 
-export const admins = sqliteTable("admins", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+const createdAt = (name = "created_at") =>
+  bigint(name, { mode: "number" }).notNull();
+
+export const admins = pgTable("admins", {
+  id: serial("id").primaryKey(),
   username: text("username").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
 });
 
-export const settings = sqliteTable("settings", {
+export const settings = pgTable("settings", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
 });
 
-export const publications = sqliteTable("publications", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const publications = pgTable("publications", {
+  id: serial("id").primaryKey(),
   title: text("title").notNull().default(""),
   content: text("content").notNull().default(""),
   mediaType: text("media_type").notNull().default("image"),
   mediaUrl: text("media_url").notNull().default(""),
   position: integer("position").notNull().default(0),
-  published: integer("published", { mode: "boolean" })
-    .notNull()
-    .default(true),
-  createdAt: integer("created_at").notNull(),
+  published: boolean("published").notNull().default(true),
+  createdAt: createdAt(),
 });
 
-export const slides = sqliteTable("slides", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const publicationLikes = pgTable(
+  "publication_likes",
+  {
+    publicationId: integer("publication_id")
+      .notNull()
+      .references(() => publications.id, { onDelete: "cascade" }),
+    visitorId: text("visitor_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.publicationId, table.visitorId],
+    }),
+  ]
+);
+
+export const publicationComments = pgTable("publication_comments", {
+  id: serial("id").primaryKey(),
+  publicationId: integer("publication_id")
+    .notNull()
+    .references(() => publications.id, { onDelete: "cascade" }),
+  visitorId: text("visitor_id").notNull(),
+  name: text("name").notNull(),
+  content: text("content").notNull(),
+  createdAt: createdAt(),
+});
+
+export const slides = pgTable("slides", {
+  id: serial("id").primaryKey(),
   image: text("image").notNull(),
   position: integer("position").notNull().default(0),
 });
 
-export const announcements = sqliteTable("announcements", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const announcements = pgTable("announcements", {
+  id: serial("id").primaryKey(),
   title: text("title").notNull(),
   date: text("date").notNull(),
   lieu: text("lieu").notNull().default(""),
   tag: text("tag").notNull().default("Général"),
   description: text("description").notNull().default(""),
   image: text("image").notNull().default(""),
-  published: integer("published", { mode: "boolean" })
-    .notNull()
-    .default(true),
+  published: boolean("published").notNull().default(true),
 });
 
-export const activities = sqliteTable("activities", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const activities = pgTable("activities", {
+  id: serial("id").primaryKey(),
   title: text("title").notNull(),
   category: text("category").notNull(),
   description: text("description").notNull().default(""),
@@ -75,25 +105,21 @@ export const activities = sqliteTable("activities", {
   speakers: text("speakers").notNull().default(""),
   programUrl: text("program_url").notNull().default(""),
   gallery: text("gallery").notNull().default("[]"),
-  upcoming: integer("upcoming", { mode: "boolean" })
-    .notNull()
-    .default(false),
-  published: integer("published", { mode: "boolean" })
-    .notNull()
-    .default(true),
+  upcoming: boolean("upcoming").notNull().default(false),
+  published: boolean("published").notNull().default(true),
 });
 
-export const suggestions = sqliteTable("suggestions", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const suggestions = pgTable("suggestions", {
+  id: serial("id").primaryKey(),
   content: text("content").notNull(),
   category: text("category").notNull().default("Autre"),
   status: text("status").notNull().default("pending"),
   likes: integer("likes").notNull().default(0),
-  createdAt: integer("created_at").notNull(),
+  createdAt: createdAt(),
 });
 
-export const workers = sqliteTable("workers", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const workers = pgTable("workers", {
+  id: serial("id").primaryKey(),
   nom: text("nom").notNull(),
   whatsapp: text("whatsapp").notNull(),
   age: text("age").notNull().default(""),
@@ -102,77 +128,67 @@ export const workers = sqliteTable("workers", {
   disponibilite: text("disponibilite").notNull().default(""),
   motivation: text("motivation").notNull().default(""),
   statut: text("statut").notNull().default("nouveau"),
-  createdAt: integer("created_at").notNull(),
+  createdAt: createdAt(),
   passwordHash: text("password_hash"),
-  accountEnabled: integer("account_enabled", { mode: "boolean" })
-    .notNull()
-    .default(false),
+  accountEnabled: boolean("account_enabled").notNull().default(false),
 });
 
-export const departments = sqliteTable("departments", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const departments = pgTable("departments", {
+  id: serial("id").primaryKey(),
   name: text("name").notNull().unique(),
   description: text("description").notNull().default(""),
-  active: integer("active", { mode: "boolean" })
-    .notNull()
-    .default(true),
-  createdAt: integer("created_at").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
 });
 
-export const workerDepartments = sqliteTable("worker_departments", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const workerDepartments = pgTable("worker_departments", {
+  id: serial("id").primaryKey(),
   workerId: integer("worker_id")
     .notNull()
     .references(() => workers.id, { onDelete: "cascade" }),
   departmentId: integer("department_id")
     .notNull()
     .references(() => departments.id, { onDelete: "cascade" }),
-  role: text("role").notNull().default("member"),
-  chiefPosition: text("chief_position"),
-  assignedAt: integer("assigned_at").notNull(),
+  role: text("role").notNull().default("ouvrier"),
+  chiefPosition: text("chief_position").notNull().default(""),
 });
 
-export const departmentAnnouncements = sqliteTable(
-  "department_announcements",
-  {
-    id: integer("id").primaryKey({ autoIncrement: true }),
-    departmentId: integer("department_id")
-      .references(() => departments.id, { onDelete: "cascade" }),
-    authorId: integer("author_id")
-      .references(() => workers.id, { onDelete: "set null" }),
-    title: text("title").notNull(),
-    content: text("content").notNull(),
-    published: integer("published", { mode: "boolean" })
-      .notNull()
-      .default(true),
-    createdAt: integer("created_at").notNull(),
-  }
-);
+export const departmentAnnouncements = pgTable("department_announcements", {
+  id: serial("id").primaryKey(),
+  departmentId: integer("department_id").references(() => departments.id, {
+    onDelete: "cascade",
+  }),
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  author: text("author").notNull(),
+  published: boolean("published").notNull().default(true),
+  createdAt: createdAt(),
+});
 
-export const workerMessages = sqliteTable("worker_messages", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const workerMessages = pgTable("worker_messages", {
+  id: serial("id").primaryKey(),
   workerId: integer("worker_id")
     .notNull()
     .references(() => workers.id, { onDelete: "cascade" }),
   content: text("content").notNull(),
   status: text("status").notNull().default("visible"),
-  createdAt: integer("created_at").notNull(),
+  createdAt: createdAt(),
 });
 
-export const contributions = sqliteTable("contributions", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const contributions = pgTable("contributions", {
+  id: serial("id").primaryKey(),
   nom: text("nom").notNull(),
   whatsapp: text("whatsapp").notNull(),
   type: text("type").notNull(),
   details: text("details").notNull().default(""),
   montant: text("montant").notNull().default(""),
-  createdAt: integer("created_at").notNull(),
+  createdAt: createdAt(),
 });
 
-export const participants = sqliteTable(
+export const participants = pgTable(
   "participants",
   {
-    id: integer("id").primaryKey({ autoIncrement: true }),
+    id: serial("id").primaryKey(),
     nom: text("nom").notNull(),
     postnom: text("postnom").notNull(),
     prenom: text("prenom").notNull(),
@@ -180,32 +196,30 @@ export const participants = sqliteTable(
     eglise: text("eglise").notNull().default(""),
     telephone: text("telephone").notNull(),
     dedupeKey: text("dedupe_key").notNull().unique(),
-    createdAt: integer("created_at").notNull(),
+    createdAt: createdAt(),
   },
   (table) => [
-    uniqueIndex("participants_dedupe_key_unique").on(
-      table.dedupeKey
-    ),
+    uniqueIndex("participants_dedupe_key_unique").on(table.dedupeKey),
   ]
 );
 
-export const ticketAccounts = sqliteTable(
+export const ticketAccounts = pgTable(
   "ticket_accounts",
   {
-    id: integer("id").primaryKey({ autoIncrement: true }),
+    id: serial("id").primaryKey(),
     telephone: text("telephone").notNull().unique(),
     codeHash: text("code_hash").notNull(),
-    createdAt: integer("created_at").notNull(),
+    createdAt: createdAt(),
   },
   (table) => [
     uniqueIndex("ticket_accounts_telephone_unique").on(table.telephone),
   ]
 );
 
-export const registrations = sqliteTable(
+export const registrations = pgTable(
   "registrations",
   {
-    id: integer("id").primaryKey({ autoIncrement: true }),
+    id: serial("id").primaryKey(),
     participantId: integer("participant_id")
       .notNull()
       .references(() => participants.id, { onDelete: "cascade" }),
@@ -215,7 +229,7 @@ export const registrations = sqliteTable(
     ticketCode: text("ticket_code").notNull().unique(),
     qrToken: text("qr_token").notNull().unique(),
     status: text("status").notNull().default("valid"),
-    createdAt: integer("created_at").notNull(),
+    createdAt: createdAt(),
   },
   (table) => [
     uniqueIndex("registrations_participant_activity_unique").on(
@@ -225,46 +239,53 @@ export const registrations = sqliteTable(
   ]
 );
 
-export const attendance = sqliteTable(
+export const attendance = pgTable(
   "attendance",
   {
-    id: integer("id").primaryKey({ autoIncrement: true }),
+    id: serial("id").primaryKey(),
     registrationId: integer("registration_id")
       .notNull()
       .references(() => registrations.id, { onDelete: "cascade" }),
-    scannedAt: integer("scanned_at").notNull(),
+    scannedAt: bigint("scanned_at", { mode: "number" }).notNull(),
     deviceId: text("device_id").notNull(),
     syncId: text("sync_id").notNull().unique(),
     source: text("source").notNull().default("online"),
   },
   (table) => [
-    uniqueIndex("attendance_registration_unique").on(
-      table.registrationId
-    ),
+    uniqueIndex("attendance_registration_unique").on(table.registrationId),
   ]
 );
 
-export const scannerDevices = sqliteTable("scanner_devices", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const scannerDevices = pgTable("scanner_devices", {
+  id: serial("id").primaryKey(),
   deviceId: text("device_id").notNull().unique(),
   name: text("name").notNull(),
   department: text("department").notNull().default("Protocole"),
-  active: integer("active", { mode: "boolean" })
-    .notNull()
-    .default(true),
-  createdAt: integer("created_at").notNull(),
-  lastSyncAt: integer("last_sync_at"),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+  lastSyncAt: bigint("last_sync_at", { mode: "number" }),
 });
 
-export const scanLogs = sqliteTable("scan_logs", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  registrationId: integer("registration_id")
-    .references(() => registrations.id, { onDelete: "set null" }),
+export const scanLogs = pgTable("scan_logs", {
+  id: serial("id").primaryKey(),
+  registrationId: integer("registration_id").references(() => registrations.id, {
+    onDelete: "set null",
+  }),
   ticketCode: text("ticket_code").notNull(),
   deviceId: text("device_id").notNull(),
   result: text("result").notNull(),
-  scannedAt: integer("scanned_at").notNull(),
+  scannedAt: bigint("scanned_at", { mode: "number" }).notNull(),
   syncId: text("sync_id").notNull().unique(),
+});
+
+export const chatMessages = pgTable("chat_messages", {
+  id: serial("id").primaryKey(),
+  workerId: integer("worker_id")
+    .notNull()
+    .references(() => workers.id, { onDelete: "cascade" }),
+  nom: text("nom").notNull(),
+  content: text("content").notNull(),
+  createdAt: text("created_at").notNull(),
 });
 
 const opt = (n: number) => z.string().max(n).default("");
@@ -384,10 +405,10 @@ export const insertDepartmentAnnouncementSchema = createInsertSchema(
   {
     title: z.string().trim().min(3).max(140),
     content: z.string().trim().min(5).max(2000),
+    author: z.string().trim().min(1).max(120),
   }
 ).omit({
   id: true,
-  authorId: true,
   createdAt: true,
 });
 
@@ -505,10 +526,10 @@ export type SiteSettings = {
   valeurs: string;
   histoireJeunesse: string;
   histoireEglise: string;
-    homePresentationEnabled: boolean;
+  homePresentationEnabled: boolean;
   homePresentationTitle: string;
   homePresentationContent: string;
   homePresentationImage: string;
-team: TeamMember[];
+  team: TeamMember[];
   suggestionGoal: number;
 };

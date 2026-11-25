@@ -3,11 +3,11 @@ import type { SiteSettings } from "@shared/schema";
 
 const IMG = (n: string) => `images/${n}.webp`;
 
-export function seedIfEmpty(hash: (pw: string) => string) {
-  if (storage.countAdmins() === 0) {
-    storage.createAdmin(process.env.ADMIN_USER || "admin", hash(process.env.ADMIN_PASSWORD || "Envol2027!"));
+export async function seedIfEmpty(hash: (pw: string) => string) {
+  if ((await storage.countAdmins()) === 0) {
+    await storage.createAdmin(process.env.ADMIN_USER || "admin", hash(process.env.ADMIN_PASSWORD || "Envol2027!"));
   }
-  if (!storage.isEmpty()) return;
+  if (await storage.isEmpty()) return;
 
   const s: SiteSettings = {
     homePresentationEnabled: false,
@@ -42,15 +42,19 @@ export function seedIfEmpty(hash: (pw: string) => string) {
     ],
     suggestionGoal: 100,
   };
-  storage.setSettings(s);
+  await storage.setSettings(s);
 
-  [
+  const heroSlides = [
   "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114729/envol2027/hero/hero-nouveau-1.jpg",
   "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114730/envol2027/hero/hero-nouveau-2.jpg",
   "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114732/envol2027/hero/hero-nouveau-3.jpg",
   "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114733/envol2027/hero/hero-nouveau-4.jpg",
   "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114734/envol2027/hero/hero-nouveau-5.jpg"
-].forEach((url, i) => storage.addSlide(url, i));
+];
+  for (let i = 0; i < heroSlides.length; i++) {
+    const url = heroSlides[i];
+    await storage.addSlide(url, i);
+  }
 
   const ann = [
     { title: "Ouverture des inscriptions des ouvriers", date: "2027-03-01", lieu: "En ligne & secrétariat jeunesse", tag: "Inscriptions", description: "Accueil, louange, technique, intercession, protocole, médias, nettoyage : choisissez votre département et rejoignez l'équipe ENVOL 2027.", image: IMG("hero5") },
@@ -61,7 +65,9 @@ export function seedIfEmpty(hash: (pw: string) => string) {
     { title: "Retraite de préparation spirituelle", date: "2027-07-17", lieu: "Bord du lac Kivu", tag: "Retraite", description: "Un week-end de prière, de jeûne et de communion pour les ouvriers avant la grande semaine ENVOL 2027.", image: IMG("act-retraite") },
     { title: "Conférence ENVOL 2027 – ouverture", date: "2027-08-12", lieu: "Église Gloire de Dieu, Goma", tag: "Conférence", description: "Cérémonie d'ouverture de la conférence : louange, accueil des délégations et message inaugural. Entrée gratuite.", image: IMG("hero1") },
   ];
-  ann.forEach((a) => storage.createAnnouncement({ ...a, published: true }));
+  for (const a of ann) {
+    await storage.createAnnouncement({ ...a, published: true });
+  }
 
   const g = (...n: string[]) => JSON.stringify(n.map(IMG));
   const acts = [
@@ -73,7 +79,9 @@ export function seedIfEmpty(hash: (pw: string) => string) {
     { title: "Action sociale : vivres et vêtements", category: "speciale", description: "Distribution de vivres et de vêtements aux familles déplacées, en partenariat avec les familles de l'église.", date: "2026-09-19", lieu: "Quartier Mugunga, Goma", image: IMG("act-social"), fbPhotos: "https://www.facebook.com/", fbVideos: "", schedule: "", theme: "", speakers: "", programUrl: "", gallery: "[]", upcoming: false, published: true },
     { title: "Retraite spirituelle au bord du lac", category: "speciale", description: "Deux jours de prière, de méditation et de communion fraternelle au lever du soleil sur le lac Kivu.", date: "2026-07-11", lieu: "Lac Kivu", image: IMG("act-retraite"), fbPhotos: "https://www.facebook.com/", fbVideos: "", schedule: "", theme: "", speakers: "", programUrl: "", gallery: "[]", upcoming: false, published: true },
   ];
-  acts.forEach((a) => storage.createActivity(a as any));
+  for (const a of acts) {
+    await storage.createActivity(a as any);
+  }
 
   const sugg: [string, string, number][] = [
     ["Un atelier sur le choix d'études et d'orientation professionnelle avec des jeunes diplômés de Goma.", "Atelier", 42],
@@ -102,14 +110,23 @@ export function seedIfEmpty(hash: (pw: string) => string) {
     ["Afficher les versets du jour sur grand écran à l'entrée.", "Autre", 3],
   ];
   const now = Date.now();
-  sugg.forEach(([c, cat, likes]) => {
-    const sg = storage.createSuggestion(c, cat);
-    storage.setSuggestionStatus(sg.id, "approved");
-    storage.likeSuggestion(sg.id, likes);
-  });
+  for (const [c, cat, likes] of sugg) {
+  const sg = await storage.createSuggestion(c, cat);
+  await storage.setSuggestionStatus(sg.id, "approved");
+  await storage.likeSuggestion(sg.id, likes);
+}
   // set relative dates
   const offsets = [2, 5, 9, 20, 26, 30, 48, 52, 70, 96, 120, 150, 170, 200, 240, 300, 330, 360, 400, 450, 500, 560, 620, 700];
-  storage.listSuggestions("approved").forEach((sg, i) => storage.setCreatedAt(sg.id, now - offsets[i % offsets.length] * 3600 * 1000));
+  const approvedSuggestions = await storage.listSuggestions("approved");
+for (let i = 0; i < approvedSuggestions.length; i++) {
+  const sg = approvedSuggestions[i];
+  await storage.setCreatedAt(sg.id, now - offsets[i % offsets.length] * 3600 * 1000);
+}
 
-  ["Prévoir un atelier sur la gestion des émotions.", "Faire venir un chantre connu de Kinshasa."].forEach((c) => storage.createSuggestion(c, "Atelier"));
+  for (const c of [
+    "Prévoir un atelier sur la gestion des émotions.",
+    "Faire venir un chantre connu de Kinshasa."
+  ]) {
+    await storage.createSuggestion(c, "Atelier");
+  }
 }

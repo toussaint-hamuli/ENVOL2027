@@ -104,19 +104,19 @@ const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || "uploads");
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
-  seedIfEmpty(hashPassword);
+  await seedIfEmpty(hashPassword);
 
   app.use("/api/uploads", express.static(UPLOAD_DIR, { maxAge: "30d", immutable: true }));
 
   // ---------- Public ----------
-  app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  app.get("/api/health", async (req, res) => res.json({ ok: true }));
 
-app.get("/api/public/site", (_req, res) => {
-    res.json({ settings: storage.getSettings(), slides: storage.listSlides() });
+app.get("/api/public/site", async (req, res) => {
+    res.json({ settings: await storage.getSettings(), slides: await storage.listSlides() });
   });
-  app.get("/api/public/announcements", (_req, res) => res.json(storage.listAnnouncements(false)));
-  app.get("/api/public/activities", (_req, res) => res.json(storage.listActivities(false)));
-  app.get("/api/public/publications", (_req, res) => res.json(storage.listPublications(false)));
+  app.get("/api/public/announcements", async (req, res) => res.json(await storage.listAnnouncements(false)));
+  app.get("/api/public/activities", async (req, res) => res.json(await storage.listActivities(false)));
+  app.get("/api/public/publications", async (req, res) => res.json(await storage.listPublications(false)));
 
 
   // ---------- Interactions des publications ----------
@@ -142,22 +142,22 @@ app.get("/api/public/site", (_req, res) => {
       .digest("hex");
   }
 
-  app.get("/api/public/publications/:id/social", (req, res) => {
+  app.get("/api/public/publications/:id/social", async (req, res) => {
     const id = publicationIdSchema.safeParse(req.params.id);
     const visitor = publicationVisitor(req);
 
     if (!id.success || !visitor) {
       return res.status(400).json({ message: "Requête invalide." });
     }
-    if (!storage.getPublishedPublication(id.data)) {
+    if (!await storage.getPublishedPublication(id.data)) {
       return res.status(404).json({ message: "Publication introuvable." });
     }
 
     res.set("Cache-Control", "no-store");
-    res.json(storage.publicationSocial(id.data, visitor));
+    res.json(await storage.publicationSocial(id.data, visitor));
   });
 
-  app.put("/api/public/publications/:id/like", (req, res) => {
+  app.put("/api/public/publications/:id/like", async (req, res) => {
     const id = publicationIdSchema.safeParse(req.params.id);
     const visitor = publicationVisitor(req);
     const body = z.object({ liked: z.boolean() }).safeParse(req.body);
@@ -165,16 +165,16 @@ app.get("/api/public/site", (_req, res) => {
     if (!id.success || !visitor || !body.success) {
       return res.status(400).json({ message: "Requête invalide." });
     }
-    if (!storage.getPublishedPublication(id.data)) {
+    if (!await storage.getPublishedPublication(id.data)) {
       return res.status(404).json({ message: "Publication introuvable." });
     }
 
-    res.json(storage.setPublicationLike(
+    res.json(await storage.setPublicationLike(
       id.data, visitor, body.data.liked
     ));
   });
 
-  app.get("/api/public/publications/:id/comments", (req, res) => {
+  app.get("/api/public/publications/:id/comments", async (req, res) => {
     const id = publicationIdSchema.safeParse(req.params.id);
     const before = publicationIdSchema.optional().safeParse(
       req.query.before
@@ -183,15 +183,15 @@ app.get("/api/public/site", (_req, res) => {
     if (!id.success || !before.success) {
       return res.status(400).json({ message: "Requête invalide." });
     }
-    if (!storage.getPublishedPublication(id.data)) {
+    if (!await storage.getPublishedPublication(id.data)) {
       return res.status(404).json({ message: "Publication introuvable." });
     }
 
     res.set("Cache-Control", "no-store");
-    res.json(storage.listPublicationComments(id.data, before.data));
+    res.json(await storage.listPublicationComments(id.data, before.data));
   });
 
-  app.post("/api/public/publications/:id/comments", (req, res) => {
+  app.post("/api/public/publications/:id/comments", async (req, res) => {
     const id = publicationIdSchema.safeParse(req.params.id);
     const visitor = publicationVisitor(req);
     const body = publicationCommentSchema.safeParse(req.body);
@@ -202,11 +202,11 @@ app.get("/api/public/site", (_req, res) => {
     if (!body.success) {
       return res.status(400).json(zErr(body.error));
     }
-    if (!storage.getPublishedPublication(id.data)) {
+    if (!await storage.getPublishedPublication(id.data)) {
       return res.status(404).json({ message: "Publication introuvable." });
     }
 
-    const comment = storage.addPublicationComment(
+    const comment = await storage.addPublicationComment(
       id.data, visitor, body.data.name, body.data.content
     );
 
@@ -223,12 +223,12 @@ app.get("/api/public/site", (_req, res) => {
   app.delete(
     "/api/admin/publication-comments/:id",
     requireAdmin,
-    (req, res) => {
+    async (req, res) => {
       const id = publicationIdSchema.safeParse(req.params.id);
       if (!id.success) {
         return res.status(400).json({ message: "Identifiant invalide." });
       }
-      if (!storage.deletePublicationComment(id.data)) {
+      if (!await storage.deletePublicationComment(id.data)) {
         return res.status(404).json({ message: "Commentaire introuvable." });
       }
       res.json({ ok: true });
@@ -239,7 +239,7 @@ app.get("/api/public/site", (_req, res) => {
   app.get(
     "/api/admin/publications/:id/comments",
     requireAdmin,
-    (req, res) => {
+    async (req, res) => {
       const id = publicationIdSchema.safeParse(req.params.id);
       const before = publicationIdSchema.optional().safeParse(
         req.query.before
@@ -250,32 +250,32 @@ app.get("/api/public/site", (_req, res) => {
       }
 
       res.set("Cache-Control", "no-store");
-      res.json(storage.listPublicationComments(id.data, before.data));
+      res.json(await storage.listPublicationComments(id.data, before.data));
     }
   );
 
-  app.get("/api/admin/publications", requireAdmin, (_req, res) => res.json(storage.listPublications(true)));
+  app.get("/api/admin/publications", requireAdmin, async (req, res) => res.json(await storage.listPublications(true)));
 
-  app.post("/api/admin/publications", requireAdmin, (req, res) => {
+  app.post("/api/admin/publications", requireAdmin, async (req, res) => {
     const parsed = insertPublicationSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ message: parsed.error.issues[0]?.message || "Données invalides." });
     }
     try {
-      res.status(201).json(storage.createPublication(parsed.data));
+      res.status(201).json(await storage.createPublication(parsed.data));
     } catch {
       res.status(500).json({ message: "Impossible de créer la publication." });
     }
   });
 
-  app.patch("/api/admin/publications/:id", requireAdmin, (req, res) => {
+  app.patch("/api/admin/publications/:id", requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     const parsed = insertPublicationSchema.partial().safeParse(req.body);
     if (!Number.isInteger(id) || !parsed.success) {
       return res.status(400).json({ message: "Publication ou données invalides." });
     }
     try {
-      const updated = storage.updatePublication(id, parsed.data);
+      const updated = await storage.updatePublication(id, parsed.data);
       if (!updated) return res.status(404).json({ message: "Publication introuvable." });
       res.json(updated);
     } catch {
@@ -283,25 +283,25 @@ app.get("/api/public/site", (_req, res) => {
     }
   });
 
-  app.delete("/api/admin/publications/:id", requireAdmin, (req, res) => {
+  app.delete("/api/admin/publications/:id", requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) {
       return res.status(400).json({ message: "Identifiant invalide." });
     }
     try {
-      storage.deletePublication(id);
+      await storage.deletePublication(id);
       res.json({ ok: true });
     } catch {
       res.status(500).json({ message: "Impossible de supprimer la publication." });
     }
   });
-  app.get("/api/public/suggestions", (_req, res) => {
-    const list = storage.listSuggestions("approved").map(({ status, ...s }) => s);
-    res.json({ items: list, total: list.length, goal: storage.getSettings().suggestionGoal || 100 });
+  app.get("/api/public/suggestions", async (req, res) => {
+    const list = (await storage.listSuggestions("approved")).map(({ status, ...s }) => s);
+    res.json({ items: list, total: list.length, goal: (await storage.getSettings()).suggestionGoal || 100 });
   });
-  app.get("/api/public/captcha", (_req, res) => res.json(makeCaptcha()));
+  app.get("/api/public/captcha", async (req, res) => res.json(makeCaptcha()));
 
-  app.post("/api/public/suggestions", (req, res) => {
+  app.post("/api/public/suggestions", async (req, res) => {
     const parsed = insertSuggestionSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json(zErr(parsed.error));
     const key = clientKey(req);
@@ -313,15 +313,15 @@ app.get("/api/public/site", (_req, res) => {
     if (!checkCaptcha(parsed.data.captchaToken, parsed.data.captchaAnswer)) {
       return res.status(400).json({ message: "Réponse anti-robot incorrecte ou expirée. Réessayez." });
     }
-    storage.createSuggestion(parsed.data.content, parsed.data.category);
+    await storage.createSuggestion(parsed.data.content, parsed.data.category);
     suggLimiter.set(key, Date.now());
     setTimeout(() => suggLimiter.delete(key), SUGG_WINDOW);
     res.status(201).json({ ok: true });
   });
 
-  app.post("/api/public/suggestions/:id/like", (req, res) => {
+  app.post("/api/public/suggestions/:id/like", async (req, res) => {
     const delta = req.body?.undo ? -1 : 1;
-    const s = storage.likeSuggestion(Number(req.params.id), delta);
+    const s = await storage.likeSuggestion(Number(req.params.id), delta);
     if (!s || s.status !== "approved") return res.status(404).json({ message: "Suggestion introuvable" });
     res.json({ id: s.id, likes: s.likes });
   });
@@ -343,7 +343,7 @@ app.get("/api/public/site", (_req, res) => {
   }
 
   // Connexion ouvrier : numero WhatsApp + departement + code prive
-  app.post("/api/ouvriers/connexion", (req, res) => {
+  app.post("/api/ouvriers/connexion", async (req, res) => {
   const { telephone = "", motDePasse = "", departement = "" } = req.body || {};
 
   const adminWhatsapp = String(process.env.ADMIN_WHATSAPP || "").trim();
@@ -356,7 +356,7 @@ app.get("/api/public/site", (_req, res) => {
     });
   }
 
-  const worker: any = storage.findWorkerByWhatsappAndDepartment(
+  const worker: any = await storage.findWorkerByWhatsappAndDepartment(
     numero,
     String(departement).trim()
   );
@@ -369,7 +369,7 @@ app.get("/api/public/site", (_req, res) => {
     return res.status(401).json({ message: "Numero, departement ou code incorrect." });
   }
 
-  const departments = storage.getWorkerDepartments(worker.id);
+  const departments = await storage.getWorkerDepartments(worker.id);
   const token = crypto.randomBytes(24).toString("hex");
 
   workerSessions.set(token, {
@@ -391,7 +391,7 @@ app.get("/api/public/site", (_req, res) => {
 });
 
 // Profil de l'ouvrier connecte
-  app.get("/api/ouvriers/profil", requireWorker, (req, res) => {
+  app.get("/api/ouvriers/profil", requireWorker, async (req, res) => {
     const w = (req as any).worker;
     res.json({
       ouvrier: { id: w.workerId, nom: w.nom },
@@ -400,15 +400,15 @@ app.get("/api/public/site", (_req, res) => {
   });
 
   // Deconnexion
-  app.post("/api/ouvriers/deconnexion", (req, res) => {
+  app.post("/api/ouvriers/deconnexion", async (req, res) => {
     const token = String(req.headers.authorization || "").replace("Bearer ", "");
     workerSessions.delete(token);
     res.json({ ok: true });
   });
 
-  app.post("/api/worker/login", (req, res) => {
+  app.post("/api/worker/login", async (req, res) => {
     const { whatsapp = "", password = "" } = req.body || {};
-    const worker: any = storage.getWorkerByWhatsapp(String(whatsapp).trim());
+    const worker: any = await storage.getWorkerByWhatsapp(String(whatsapp).trim());
 
     if (!worker || !worker.password_hash) {
       return res.status(401).json({ message: "Téléphone ou mot de passe incorrect." });
@@ -417,7 +417,7 @@ app.get("/api/public/site", (_req, res) => {
       return res.status(401).json({ message: "Téléphone ou mot de passe incorrect." });
     }
 
-    const departments = storage.getWorkerDepartments(worker.id);
+    const departments = await storage.getWorkerDepartments(worker.id);
     const token = crypto.randomBytes(24).toString("hex");
     workerSessions.set(token, {
       workerId: worker.id,
@@ -438,10 +438,10 @@ app.get("/api/public/site", (_req, res) => {
     });
   });
 
-  app.post("/api/worker/login-code", (req, res) => {
+  app.post("/api/worker/login-code", async (req, res) => {
     const { nom = "", departement = "", code = "" } = req.body || {};
 
-    const worker: any = storage.findWorkerByLogin(
+    const worker: any = await storage.findWorkerByLogin(
       String(nom).trim(),
       String(departement).trim()
     );
@@ -458,7 +458,7 @@ app.get("/api/public/site", (_req, res) => {
       });
     }
 
-    const departments = storage.getWorkerDepartments(worker.id);
+    const departments = await storage.getWorkerDepartments(worker.id);
 
     const isChefAccount = departments.some(
       (d: any) =>
@@ -500,23 +500,25 @@ app.get("/api/public/site", (_req, res) => {
         String(d.role || "").toLowerCase().includes("chef")
     );
 
-  app.get("/api/worker/team", requireWorker, (req, res) => {
+  app.get("/api/worker/team", requireWorker, async (req, res) => {
     const departments = (req as any).worker.departments;
     if (!isChef(departments)) {
       return res.status(403).json({ message: "Accès réservé aux chefs de département." });
     }
-    const out = departments
-      .filter((d: any) => isChef([d]))
-      .flatMap((d: any) =>
-        storage.listDepartmentWorkers(d.name).map((w: any) => ({
-          ...w,
-          departmentName: d.name,
-        }))
-      );
+    const out: any[] = [];
+      for (const d of departments.filter((d: any) => isChef([d]))) {
+        const departmentWorkers = await storage.listDepartmentWorkers(d.name);
+        out.push(
+          ...departmentWorkers.map((w: any) => ({
+            ...w,
+            departmentName: d.name,
+          }))
+        );
+      }
     res.json(out);
   });
 
-  app.post("/api/worker/team/add", requireWorker, (req, res) => {
+  app.post("/api/worker/team/add", requireWorker, async (req, res) => {
     const departments = (req as any).worker.departments;
 
     const chefDepartments = departments.filter(
@@ -541,7 +543,7 @@ app.get("/api/public/site", (_req, res) => {
     }
 
     const departmentName = chefDepartments[0].name;
-    const worker = storage.createManualWorker({
+    const worker = await storage.createManualWorker({
       nom,
       whatsapp,
       departement: departmentName,
@@ -573,7 +575,7 @@ app.get("/api/public/site", (_req, res) => {
         }
 
         const departmentName = chefDepartments[0].name;
-        const workers = storage.listDepartmentWorkers(departmentName);
+        const workers = await storage.listDepartmentWorkers(departmentName);
 
         const checked = String(req.query.checked || "")
           .split(",")
@@ -748,53 +750,55 @@ app.get("/api/public/site", (_req, res) => {
     }
   );
 
-  app.post("/api/worker/reject/:id", requireWorker, (req, res) => {
+  app.post("/api/worker/reject/:id", requireWorker, async (req, res) => {
     const departments = (req as any).worker.departments;
     if (!isChef(departments)) {
       return res.status(403).json({ message: "Acces reserve aux chefs." });
     }
-    const target = departments
-      .filter((d: any) => isChef([d]))
-      .flatMap((d: any) => storage.listDepartmentWorkers(d.name))
-      .find((w: any) => w.id === Number(req.params.id));
+    const target = (await Promise.all(
+        departments
+          .filter((d: any) => isChef([d]))
+          .map((d: any) => storage.listDepartmentWorkers(d.name))
+      )).flat().find((w: any) => w.id === Number(req.params.id));
     if (!target) {
       return res.status(404).json({ message: "Ouvrier introuvable dans ton departement." });
     }
-    storage.rejectWorker(target.id);
+    await storage.rejectWorker(target.id);
     res.json({ ok: true });
   });
 
-  app.post("/api/worker/confirm/:id", requireWorker, (req, res) => {
+  app.post("/api/worker/confirm/:id", requireWorker, async (req, res) => {
     const departments = (req as any).worker.departments;
     if (!isChef(departments)) {
       return res.status(403).json({ message: "Accès réservé aux chefs de département." });
     }
-    const target = departments
-      .filter((d: any) => isChef([d]))
-      .flatMap((d: any) => storage.listDepartmentWorkers(d.name))
-      .find((w: any) => w.id === Number(req.params.id));
+    const target = (await Promise.all(
+        departments
+          .filter((d: any) => isChef([d]))
+          .map((d: any) => storage.listDepartmentWorkers(d.name))
+      )).flat().find((w: any) => w.id === Number(req.params.id));
     if (!target) {
       return res.status(404).json({ message: "Ouvrier introuvable dans ton département." });
     }
-    storage.confirmWorker(target.id);
+    await storage.confirmWorker(target.id);
     res.json({ ok: true });
   });
 
-  app.get("/api/worker/messages", requireWorker, (_req, res) => {
-    res.json(storage.listChatMessages());
+  app.get("/api/worker/messages", requireWorker, async (req, res) => {
+    res.json(await storage.listChatMessages());
   });
 
-  app.post("/api/worker/messages", requireWorker, (req, res) => {
+  app.post("/api/worker/messages", requireWorker, async (req, res) => {
     const content = String((req.body || {}).content || "").trim();
     if (!content) {
       return res.status(400).json({ message: "Le message est vide." });
     }
     const worker = (req as any).worker;
-    storage.addChatMessage(worker.id, worker.nom, content);
+    await storage.addChatMessage(worker.id, worker.nom, content);
     res.json({ ok: true });
   });
 
-  app.post("/api/public/workers", (req, res) => {
+  app.post("/api/public/workers", async (req, res) => {
     const code = String(req.body?.code ?? "");
     const code2 = String(req.body?.code2 ?? "");
 
@@ -808,31 +812,31 @@ app.get("/api/public/site", (_req, res) => {
     const parsed = insertWorkerSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json(zErr(parsed.error));
 
-    if (storage.getWorkerByWhatsapp(parsed.data.whatsapp)) {
+    if (await storage.getWorkerByWhatsapp(parsed.data.whatsapp)) {
       return res.status(409).json({ message: "Ce numéro WhatsApp est déjà inscrit." });
     }
 
-    storage.createWorker({
+    await storage.createWorker({
       ...parsed.data,
       passwordHash: hashPassword(code),
     });
 
     res.status(201).json({ ok: true });
   });
-  app.post("/api/public/contributions", (req, res) => {
+  app.post("/api/public/contributions", async (req, res) => {
     const parsed = insertContributionSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json(zErr(parsed.error));
-    storage.createContribution(parsed.data);
+    await storage.createContribution(parsed.data);
     res.status(201).json({ ok: true });
   });
 
   // ---------- Auth ----------
-  app.post("/api/auth/login", (req, res) => {
+  app.post("/api/auth/login", async (req, res) => {
     const { username = "", password = "" } = req.body || {};
     const k = String(username).toLowerCase();
     const att = loginAttempts.get(k);
     if (att && att.until > Date.now()) return res.status(429).json({ message: "Trop de tentatives. Réessayez dans 10 minutes." });
-    const admin = storage.getAdminByUsername(String(username));
+    const admin = await storage.getAdminByUsername(String(username));
     if (!admin || !verifyPassword(String(password), admin.passwordHash)) {
       const n = (att?.n || 0) + 1;
       loginAttempts.set(k, { n, until: n >= 5 ? Date.now() + 10 * 60 * 1000 : 0 });
@@ -843,27 +847,30 @@ app.get("/api/public/site", (_req, res) => {
     sessions.set(token, { adminId: admin.id, username: admin.username, exp: Date.now() + SESSION_TTL });
     res.json({ token, username: admin.username });
   });
-  app.post("/api/auth/logout", requireAdmin, (req, res) => {
+  app.post("/api/auth/logout", requireAdmin, async (req, res) => {
     const h = req.headers.authorization || "";
     sessions.delete(h.slice(7));
     res.json({ ok: true });
   });
-  app.post("/api/admin/password", requireAdmin, (req, res) => {
+  app.post("/api/admin/password", requireAdmin, async (req, res) => {
     const { current = "", next = "" } = req.body || {};
     const s = (req as any).admin;
-    const admin = storage.getAdminByUsername(s.username)!;
+    const admin = await storage.getAdminByUsername(s.username);
+      if (!admin) {
+        return res.status(404).json({ message: "Administrateur introuvable." });
+      }
     if (!verifyPassword(String(current), admin.passwordHash)) return res.status(400).json({ message: "Mot de passe actuel incorrect." });
     if (String(next).length < 8) return res.status(400).json({ message: "8 caractères minimum." });
-    storage.updateAdminPassword(admin.id, hashPassword(String(next)));
+    await storage.updateAdminPassword(admin.id, hashPassword(String(next)));
     res.json({ ok: true });
   });
 
   // ---------- Admin ----------
   app.use("/api/admin", requireAdmin);
-  app.get("/api/admin/stats", (_req, res) => res.json(storage.stats()));
+  app.get("/api/admin/stats", async (req, res) => res.json(await storage.stats()));
 
   // Upload (client already resized + converted to WebP)
-  app.post("/api/admin/upload", (req, res) => {
+  app.post("/api/admin/upload", async (req, res) => {
   const { dataUrl } = req.body || {};
   const m = /^data:image\/(webp|jpeg|png);base64,(.+)$/.exec(String(dataUrl || ""));
   if (!m) return res.status(400).json({ message: "Format d'image non supporté" });
@@ -886,7 +893,7 @@ app.get("/api/public/site", (_req, res) => {
   );
 });
 
-  app.post("/api/admin/upload-media", requireAdmin, express.raw({ type: () => true, limit: "200mb" }), (req, res) => {
+  app.post("/api/admin/upload-media", requireAdmin, express.raw({ type: () => true, limit: "200mb" }), async (req, res) => {
     const file = req.body as Buffer;
     const contentType = String(req.headers["content-type"] || "");
 
@@ -924,97 +931,97 @@ app.get("/api/public/site", (_req, res) => {
   });
 
   // Settings
-  app.get("/api/admin/settings", (_req, res) => res.json(storage.getSettings()));
-  app.patch("/api/admin/settings", (req, res) => {
+  app.get("/api/admin/settings", async (req, res) => res.json(await storage.getSettings()));
+  app.patch("/api/admin/settings", async (req, res) => {
     const body = req.body || {};
     if (typeof body !== "object") return res.status(400).json({ message: "Données invalides" });
-    res.json(storage.setSettings(body));
+    res.json(await storage.setSettings(body));
   });
 
   // Slides
-  app.get("/api/admin/slides", (_req, res) => res.json(storage.listSlides()));
-  app.post("/api/admin/slides", (req, res) => {
-    const list = storage.listSlides();
+  app.get("/api/admin/slides", async (req, res) => res.json(await storage.listSlides()));
+  app.post("/api/admin/slides", async (req, res) => {
+    const list = await storage.listSlides();
     if (list.length >= 5) return res.status(400).json({ message: "Maximum 5 images dans le slider." });
     const image = String(req.body?.image || "");
     if (!image) return res.status(400).json({ message: "Image requise" });
-    res.status(201).json(storage.addSlide(image, list.length));
+    res.status(201).json(await storage.addSlide(image, list.length));
   });
-  app.patch("/api/admin/slides/:id", (req, res) => res.json(storage.updateSlide(Number(req.params.id), String(req.body?.image || ""))));
-  app.delete("/api/admin/slides/:id", (req, res) => { storage.deleteSlide(Number(req.params.id)); res.json({ ok: true }); });
+  app.patch("/api/admin/slides/:id", async (req, res) => res.json(await storage.updateSlide(Number(req.params.id), String(req.body?.image || ""))));
+  app.delete("/api/admin/slides/:id", async (req, res) => { await storage.deleteSlide(Number(req.params.id)); res.json({ ok: true }); });
 
   // Announcements
-  app.get("/api/admin/announcements", (_req, res) => res.json(storage.listAnnouncements(true)));
-  app.post("/api/admin/announcements", (req, res) => {
+  app.get("/api/admin/announcements", async (req, res) => res.json(await storage.listAnnouncements(true)));
+  app.post("/api/admin/announcements", async (req, res) => {
     const p = insertAnnouncementSchema.safeParse(req.body);
     if (!p.success) return res.status(400).json(zErr(p.error));
-    res.status(201).json(storage.createAnnouncement(p.data));
+    res.status(201).json(await storage.createAnnouncement(p.data));
   });
-  app.patch("/api/admin/announcements/:id", (req, res) => {
+  app.patch("/api/admin/announcements/:id", async (req, res) => {
     const p = insertAnnouncementSchema.partial().safeParse(req.body);
     if (!p.success) return res.status(400).json(zErr(p.error));
-    res.json(storage.updateAnnouncement(Number(req.params.id), p.data));
+    res.json(await storage.updateAnnouncement(Number(req.params.id), p.data));
   });
-  app.delete("/api/admin/announcements/:id", (req, res) => { storage.deleteAnnouncement(Number(req.params.id)); res.json({ ok: true }); });
+  app.delete("/api/admin/announcements/:id", async (req, res) => { await storage.deleteAnnouncement(Number(req.params.id)); res.json({ ok: true }); });
 
   // Activities
-  app.get("/api/admin/activities", (_req, res) => res.json(storage.listActivities(true)));
-  app.post("/api/admin/activities", (req, res) => {
+  app.get("/api/admin/activities", async (req, res) => res.json(await storage.listActivities(true)));
+  app.post("/api/admin/activities", async (req, res) => {
     const p = insertActivitySchema.safeParse(req.body);
     if (!p.success) return res.status(400).json(zErr(p.error));
-    res.status(201).json(storage.createActivity(p.data));
+    res.status(201).json(await storage.createActivity(p.data));
   });
-  app.patch("/api/admin/activities/:id", (req, res) => {
+  app.patch("/api/admin/activities/:id", async (req, res) => {
     const p = insertActivitySchema.partial().safeParse(req.body);
     if (!p.success) return res.status(400).json(zErr(p.error));
-    res.json(storage.updateActivity(Number(req.params.id), p.data));
+    res.json(await storage.updateActivity(Number(req.params.id), p.data));
   });
-  app.delete("/api/admin/activities/:id", (req, res) => { storage.deleteActivity(Number(req.params.id)); res.json({ ok: true }); });
+  app.delete("/api/admin/activities/:id", async (req, res) => { await storage.deleteActivity(Number(req.params.id)); res.json({ ok: true }); });
 
   // Suggestions
-  app.get("/api/admin/suggestions", (_req, res) => res.json(storage.listSuggestions()));
-  app.patch("/api/admin/suggestions/:id", (req, res) => {
+  app.get("/api/admin/suggestions", async (req, res) => res.json(await storage.listSuggestions()));
+  app.patch("/api/admin/suggestions/:id", async (req, res) => {
     const status = String(req.body?.status || "");
     if (!["pending", "approved", "rejected"].includes(status)) return res.status(400).json({ message: "Statut invalide" });
-    res.json(storage.setSuggestionStatus(Number(req.params.id), status));
+    res.json(await storage.setSuggestionStatus(Number(req.params.id), status));
   });
-  app.delete("/api/admin/suggestions/:id", (req, res) => { storage.deleteSuggestion(Number(req.params.id)); res.json({ ok: true }); });
+  app.delete("/api/admin/suggestions/:id", async (req, res) => { await storage.deleteSuggestion(Number(req.params.id)); res.json({ ok: true }); });
 
   // Workers
-  app.get("/api/admin/workers", (_req, res) => res.json(storage.listWorkers()));
-  app.patch("/api/admin/workers/:id", (req, res) => {
+  app.get("/api/admin/workers", async (req, res) => res.json(await storage.listWorkers()));
+  app.patch("/api/admin/workers/:id", async (req, res) => {
     const statut = String(req.body?.statut || "");
     if (!["nouveau", "contacte", "confirme"].includes(statut)) return res.status(400).json({ message: "Statut invalide" });
-    res.json(storage.setWorkerStatus(Number(req.params.id), statut));
+    res.json(await storage.setWorkerStatus(Number(req.params.id), statut));
   });
-  app.post("/api/admin/workers/:id/chief", requireAdmin, (req, res) => {
+  app.post("/api/admin/workers/:id/chief", requireAdmin, async (req, res) => {
     const position = String((req.body || {}).position || "").trim();
     if (!["Chef principal", "Chef adjoint 1", "Chef adjoint 2"].includes(position)) {
       return res.status(400).json({ message: "Poste de chef invalide." });
     }
-    const w: any = storage.getWorkerById(Number(req.params.id));
+    const w: any = await storage.getWorkerById(Number(req.params.id));
     if (!w) return res.status(404).json({ message: "Ouvrier introuvable." });
-    const department = storage.getDepartmentByName(w.departement);
+    const department = await storage.getDepartmentByName(w.departement);
     if (!department) return res.status(400).json({ message: "Département introuvable pour cet ouvrier." });
-    storage.assignWorkerToDepartment(w.id, department.id, "chef", position);
+    await storage.assignWorkerToDepartment(w.id, department.id, "chef", position);
     res.json({ ok: true });
   });
   
 
-  app.post("/api/admin/workers/:id/password", requireAdmin, (req, res) => {
+  app.post("/api/admin/workers/:id/password", requireAdmin, async (req, res) => {
     const password = String((req.body || {}).password || "");
     if (password.length < 8) {
       return res.status(400).json({ message: "Le mot de passe doit contenir au moins 8 caractères." });
     }
-    storage.setWorkerPassword(Number(req.params.id), hashPassword(password));
+    await storage.setWorkerPassword(Number(req.params.id), hashPassword(password));
     res.json({ ok: true });
   });
 
-  app.delete("/api/admin/workers/:id", (req, res) => { storage.deleteWorker(Number(req.params.id)); res.json({ ok: true }); });
+  app.delete("/api/admin/workers/:id", async (req, res) => { await storage.deleteWorker(Number(req.params.id)); res.json({ ok: true }); });
 
   // Contributions
-  app.get("/api/admin/contributions", (_req, res) => res.json(storage.listContributions()));
-  app.delete("/api/admin/contributions/:id", (req, res) => { storage.deleteContribution(Number(req.params.id)); res.json({ ok: true }); });
+  app.get("/api/admin/contributions", async (req, res) => res.json(await storage.listContributions()));
+  app.delete("/api/admin/contributions/:id", async (req, res) => { await storage.deleteContribution(Number(req.params.id)); res.json({ ok: true }); });
 
   // Excel exports
   const fmtDate = (t: number) => new Date(t).toLocaleString("fr-FR", { timeZone: "Africa/Lubumbashi" });
@@ -1034,7 +1041,7 @@ app.get("/api/public/site", (_req, res) => {
   app.get("/api/admin/export/workers", async (req, res) => {
     const dep = typeof req.query.departement === "string" ? req.query.departement : "";
     const statusLabel: Record<string, string> = { nouveau: "Nouveau", contacte: "Contacté", confirme: "Confirmé" };
-    const rows = storage.listWorkers().filter((w) => !dep || w.departement === dep).map((w) => ({
+    const rows = (await storage.listWorkers()).filter((w) => !dep || w.departement === dep).map((w) => ({
       date: fmtDate(w.createdAt), nom: w.nom, whatsapp: w.whatsapp, age: w.age, eglise: w.eglise,
       departement: w.departement, disponibilite: w.disponibilite, motivation: w.motivation, statut: statusLabel[w.statut] || w.statut,
     }));
@@ -1046,8 +1053,8 @@ app.get("/api/public/site", (_req, res) => {
       { header: "Statut", key: "statut", width: 12 },
     ], rows);
   });
-  app.get("/api/admin/export/contributions", async (_req, res) => {
-    const rows = storage.listContributions().map((c) => ({ date: fmtDate(c.createdAt), nom: c.nom, whatsapp: c.whatsapp, type: c.type, montant: c.montant, details: c.details }));
+  app.get("/api/admin/export/contributions", async (req, res) => {
+    const rows = (await storage.listContributions()).map((c) => ({ date: fmtDate(c.createdAt), nom: c.nom, whatsapp: c.whatsapp, type: c.type, montant: c.montant, details: c.details }));
     await sendXlsx(res, "contributions-envol.xlsx", "Contributions", [
       { header: "Date", key: "date", width: 20 }, { header: "Nom", key: "nom", width: 26 },
       { header: "WhatsApp", key: "whatsapp", width: 18 }, { header: "Type", key: "type", width: 14 },
@@ -1058,7 +1065,7 @@ app.get("/api/public/site", (_req, res) => {
 
   // ---------- Billetterie ----------
 
-  app.post("/api/public/participants", (req, res) => {
+  app.post("/api/public/participants", async (req, res) => {
     const telephone = String(req.body?.telephone || "").trim();
 
     if (!telephone) {
@@ -1078,9 +1085,9 @@ app.get("/api/public/site", (_req, res) => {
       });
     }
 
-    const activity = storage
-      .listActivities(true)
-      .find((a) => a.id === activityId);
+    const activity = (await storage.listActivities(true)).find(
+        (a: any) => a.id === activityId
+      );
 
     if (!activity) {
       return res.status(404).json({
@@ -1088,8 +1095,8 @@ app.get("/api/public/site", (_req, res) => {
       });
     }
 
-        const { participant } = storage.createParticipant(parsed.data);
-    const { registration } = storage.createRegistration(
+        const { participant } = await storage.createParticipant(parsed.data);
+    const { registration } = await storage.createRegistration(
       participant.id,
       activityId
     );
@@ -1110,7 +1117,7 @@ app.get("/api/public/site", (_req, res) => {
     });
   });
 
-  app.post("/api/public/my-tickets/register", (req, res) => {
+  app.post("/api/public/my-tickets/register", async (req, res) => {
     const telephone = String(req.body?.telephone || "").trim();
     const code = String(req.body?.code || "");
     const code2 = String(req.body?.code2 || "");
@@ -1127,13 +1134,13 @@ app.get("/api/public/site", (_req, res) => {
       return res.status(400).json({ message: "Les deux codes ne correspondent pas." });
     }
 
-    const existing = storage.getTicketAccount(telephone);
+    const existing = await storage.getTicketAccount(telephone);
 
     if (existing) {
       return res.status(409).json({ message: "Un compte existe déjà avec ce numéro." });
     }
 
-    storage.ensureTicketAccount(telephone, hashPassword(code));
+    await storage.ensureTicketAccount(telephone, hashPassword(code));
 
     const token = crypto.randomBytes(32).toString("hex");
     ticketSessions.set(token, {
@@ -1144,7 +1151,7 @@ app.get("/api/public/site", (_req, res) => {
     res.status(201).json({ token, telephone });
   });
 
-  app.post("/api/public/my-tickets/login", (req, res) => {
+  app.post("/api/public/my-tickets/login", async (req, res) => {
     const telephone = String(req.body?.telephone || "").trim();
     const code = String(req.body?.code || "");
 
@@ -1152,7 +1159,7 @@ app.get("/api/public/site", (_req, res) => {
       return res.status(400).json({ message: "Numéro WhatsApp et code de sécurité requis." });
     }
 
-    const account = storage.getTicketAccount(telephone);
+    const account = await storage.getTicketAccount(telephone);
 
     if (!account || !verifyPassword(code, account.codeHash)) {
       return res.status(401).json({ message: "Numéro ou code de sécurité incorrect." });
@@ -1167,14 +1174,14 @@ app.get("/api/public/site", (_req, res) => {
     res.json({ token, telephone });
   });
 
-  app.get("/api/public/my-tickets", (req, res) => {
+  app.get("/api/public/my-tickets", async (req, res) => {
     const session = getTicketSession(req);
 
     if (!session) {
       return res.status(401).json({ message: "Connexion requise." });
     }
 
-    const tickets = storage.listTicketsByPhone(session.telephone).map((ticket: any) => ({
+    const tickets = (await storage.listTicketsByPhone(session.telephone)).map((ticket: any) => ({
       ticketCode: ticket.ticketCode,
       status: ticket.status,
       activity: {
@@ -1188,7 +1195,7 @@ app.get("/api/public/site", (_req, res) => {
     res.json(tickets);
   });
 
-  app.post("/api/public/my-tickets/logout", (req, res) => {
+  app.post("/api/public/my-tickets/logout", async (req, res) => {
     const header = req.headers.authorization || "";
     const token = header.startsWith("Bearer ") ? header.slice(7) : "";
 
@@ -1197,8 +1204,8 @@ app.get("/api/public/site", (_req, res) => {
     res.json({ ok: true });
   });
 
-  app.get("/api/public/tickets/:ticketCode", (req, res) => {
-    const ticket = storage.getTicketByCode(
+  app.get("/api/public/tickets/:ticketCode", async (req, res) => {
+    const ticket = await storage.getTicketByCode(
       String(req.params.ticketCode)
     );
 
@@ -1212,7 +1219,7 @@ app.get("/api/public/site", (_req, res) => {
   });
 
   app.get("/api/public/tickets/:ticketCode/png", async (req, res) => {
-    const ticket = storage.getTicketByCode(
+    const ticket = await storage.getTicketByCode(
       String(req.params.ticketCode)
     );
 
@@ -1245,7 +1252,7 @@ app.get("/api/public/site", (_req, res) => {
   // Scan d'un billet par un appareil
 
   // Aperçu du billet : aucune présence n'est enregistrée.
-  app.get("/api/worker/scan/preview", requireWorker, (req, res) => {
+  app.get("/api/worker/scan/preview", requireWorker, async (req, res) => {
     const value = String(req.query.value || "").trim();
 
     if (!value || value.length > 512) {
@@ -1254,7 +1261,7 @@ app.get("/api/public/site", (_req, res) => {
       });
     }
 
-    const ticket = storage.getScannerTicket(value);
+    const ticket = await storage.getScannerTicket(value);
 
     if (!ticket) {
       return res.status(404).json({
@@ -1272,7 +1279,7 @@ app.get("/api/public/site", (_req, res) => {
   });
 
   // Enregistrement uniquement après confirmation de l'ouvrier.
-  app.post("/api/worker/scan/confirm", requireWorker, (req, res) => {
+  app.post("/api/worker/scan/confirm", requireWorker, async (req, res) => {
     try {
       const value = String(req.body?.ticketCode || "").trim();
       const deviceId = String(req.body?.deviceId || "").trim();
@@ -1291,7 +1298,7 @@ app.get("/api/public/site", (_req, res) => {
         });
       }
 
-      const ticket = storage.getScannerTicket(value);
+      const ticket = await storage.getScannerTicket(value);
 
       if (!ticket) {
         return res.status(404).json({
@@ -1309,7 +1316,7 @@ app.get("/api/public/site", (_req, res) => {
 
       const worker = (req as any).worker;
 
-      const saved = storage.recordScan({
+      const saved = await storage.recordScan({
         ticketCode: ticket.ticketCode,
         deviceId,
         syncId,
@@ -1335,11 +1342,11 @@ app.get("/api/public/site", (_req, res) => {
 
   // ---------- Liste et Excel des présences ----------
 
-  function requireAttendanceAccess(
-    req: Request, res: Response, next: NextFunction
-  ) {
+  async function requireAttendanceAccess(
+      req: Request, res: Response, next: NextFunction
+    ) {
     const worker = (req as any).worker;
-    if (!storage.canReadAttendance(worker.id)) {
+    if (!await storage.canReadAttendance(worker.id)) {
       return res.status(403).json({
         message: "Accès réservé aux ouvriers activés du Protocole.",
       });
@@ -1359,8 +1366,8 @@ app.get("/api/public/site", (_req, res) => {
     "/api/worker/attendance/activities",
     requireWorker,
     requireAttendanceAccess,
-    (_req, res) => {
-      const activities = storage.listActivities(true);
+    async (req, res) => {
+      const activities = await storage.listActivities(true);
       res.json(activities.map((a) => ({
         id: a.id,
         title: a.title,
@@ -1374,7 +1381,7 @@ app.get("/api/public/site", (_req, res) => {
     "/api/worker/attendance",
     requireWorker,
     requireAttendanceAccess,
-    (req, res) => {
+    async (req, res) => {
       const activityId = Number(req.query.activityId);
 
       if (!Number.isSafeInteger(activityId) || activityId <= 0) {
@@ -1383,8 +1390,7 @@ app.get("/api/public/site", (_req, res) => {
         });
       }
 
-      const activity = storage.listActivities(true)
-        .find((a) => a.id === activityId);
+      const activity = (await storage.listActivities(true)).find((a) => a.id === activityId);
 
       if (!activity) {
         return res.status(404).json({
@@ -1392,7 +1398,7 @@ app.get("/api/public/site", (_req, res) => {
         });
       }
 
-      const rows = storage.listActivityAttendance(activityId);
+      const rows = await storage.listActivityAttendance(activityId);
       res.setHeader("Cache-Control", "no-store");
       return res.json({
         activity: {
@@ -1421,8 +1427,7 @@ app.get("/api/public/site", (_req, res) => {
           });
         }
 
-        const activity = storage.listActivities(true)
-          .find((a) => a.id === activityId);
+        const activity = (await storage.listActivities(true)).find((a) => a.id === activityId);
 
         if (!activity) {
           return res.status(404).json({
@@ -1430,7 +1435,7 @@ app.get("/api/public/site", (_req, res) => {
           });
         }
 
-        const rows = storage.listActivityAttendance(activityId);
+        const rows = await storage.listActivityAttendance(activityId);
         const worker = (req as any).worker;
         const generatedAt = Date.now();
 

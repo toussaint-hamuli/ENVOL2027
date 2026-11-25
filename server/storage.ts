@@ -1,827 +1,649 @@
 import {
-  admins, settings, slides, publications, announcements, activities,
-  suggestions, workers, contributions,
-  participants, registrations,
-  ticketAccounts, attendance,
-  scannerDevices, scanLogs,
+  admins, settings, slides, publications, publicationLikes,
+  publicationComments, announcements, activities, suggestions,
+  workers, contributions, participants, registrations,
+  ticketAccounts, attendance, scannerDevices, scanLogs,
 } from "@shared/schema";
 
 import type {
-  Admin, Slide, Publication, InsertPublication, Announcement, InsertAnnouncement,
-  Activity, InsertActivity, Suggestion,
-  Worker, InsertWorker, Contribution,
-  InsertContribution, SiteSettings,
-  Participant, InsertParticipant,
-  Registration, ScannerDevice,
+  Admin, Slide, Publication, InsertPublication, Announcement,
+  InsertAnnouncement, Activity, InsertActivity, Suggestion,
+  Worker, InsertWorker, Contribution, InsertContribution,
+  SiteSettings, Participant, InsertParticipant, Registration,
+  ScannerDevice,
 } from "@shared/schema";
 
-import { drizzle } from "drizzle-orm/better-sqlite3";
-import Database from "better-sqlite3";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import { eq, desc, asc, sql, and } from "drizzle-orm";
 import crypto from "node:crypto";
 
-const sqlite = new Database(process.env.DB_PATH || "data.db");
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false },
+});
 
-sqlite.pragma("journal_mode = WAL");
-sqlite.pragma("foreign_keys = ON");
+export const db = drizzle(pool);
 
-sqlite.exec(`
-CREATE TABLE IF NOT EXISTS admins (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  username TEXT NOT NULL UNIQUE,
-  password_hash TEXT NOT NULL
-);
+type Row = Record<string, any>;
 
-CREATE TABLE IF NOT EXISTS settings (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS publications (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT NOT NULL DEFAULT '',
-  content TEXT NOT NULL DEFAULT '',
-  media_type TEXT NOT NULL DEFAULT 'image',
-  media_url TEXT NOT NULL DEFAULT '',
-  position INTEGER NOT NULL DEFAULT 0,
-  published INTEGER NOT NULL DEFAULT 1,
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS publication_likes (
-  publication_id INTEGER NOT NULL,
-  visitor_id TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  PRIMARY KEY (publication_id, visitor_id),
-  FOREIGN KEY (publication_id) REFERENCES publications(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS publication_comments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  publication_id INTEGER NOT NULL,
-  visitor_id TEXT NOT NULL,
-  name TEXT NOT NULL,
-  content TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  FOREIGN KEY (publication_id) REFERENCES publications(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS publication_comments_post
-ON publication_comments(publication_id, id);
-
-
-
-CREATE TABLE IF NOT EXISTS slides (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  image TEXT NOT NULL,
-  position INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS announcements (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT NOT NULL,
-  date TEXT NOT NULL,
-  lieu TEXT NOT NULL DEFAULT '',
-  tag TEXT NOT NULL DEFAULT 'Général',
-  description TEXT NOT NULL DEFAULT '',
-  image TEXT NOT NULL DEFAULT '',
-  published INTEGER NOT NULL DEFAULT 1
-);
-
-CREATE TABLE IF NOT EXISTS activities (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT NOT NULL,
-  category TEXT NOT NULL,
-  description TEXT NOT NULL DEFAULT '',
-  date TEXT NOT NULL DEFAULT '',
-  lieu TEXT NOT NULL DEFAULT '',
-  image TEXT NOT NULL DEFAULT '',
-  fb_photos TEXT NOT NULL DEFAULT '',
-  fb_videos TEXT NOT NULL DEFAULT '',
-  schedule TEXT NOT NULL DEFAULT '',
-  theme TEXT NOT NULL DEFAULT '',
-  speakers TEXT NOT NULL DEFAULT '',
-  program_url TEXT NOT NULL DEFAULT '',
-  gallery TEXT NOT NULL DEFAULT '[]',
-  upcoming INTEGER NOT NULL DEFAULT 0,
-  published INTEGER NOT NULL DEFAULT 1
-);
-
-CREATE TABLE IF NOT EXISTS suggestions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  content TEXT NOT NULL,
-  category TEXT NOT NULL DEFAULT 'Autre',
-  status TEXT NOT NULL DEFAULT 'pending',
-  likes INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS workers (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  nom TEXT NOT NULL,
-  whatsapp TEXT NOT NULL,
-  age TEXT NOT NULL DEFAULT '',
-  eglise TEXT NOT NULL DEFAULT '',
-  departement TEXT NOT NULL,
-  disponibilite TEXT NOT NULL DEFAULT '',
-  motivation TEXT NOT NULL DEFAULT '',
-  statut TEXT NOT NULL DEFAULT 'nouveau',
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS contributions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  nom TEXT NOT NULL,
-  whatsapp TEXT NOT NULL,
-  type TEXT NOT NULL,
-  details TEXT NOT NULL DEFAULT '',
-  montant TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS departments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL UNIQUE,
-  description TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS worker_departments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  worker_id INTEGER NOT NULL,
-  department_id INTEGER NOT NULL,
-  role TEXT NOT NULL DEFAULT 'ouvrier',
-  chief_position TEXT NOT NULL DEFAULT '',
-  UNIQUE(worker_id, department_id),
-  FOREIGN KEY(worker_id) REFERENCES workers(id) ON DELETE CASCADE,
-  FOREIGN KEY(department_id) REFERENCES departments(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS worker_messages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  worker_id INTEGER NOT NULL,
-  content TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'visible',
-  created_at INTEGER NOT NULL,
-  FOREIGN KEY(worker_id) REFERENCES workers(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS department_announcements (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  department_id INTEGER,
-  title TEXT NOT NULL,
-  content TEXT NOT NULL,
-  author TEXT NOT NULL,
-  published INTEGER NOT NULL DEFAULT 1,
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS participants (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  nom TEXT NOT NULL,
-  postnom TEXT NOT NULL,
-  prenom TEXT NOT NULL,
-  quartier TEXT NOT NULL,
-  eglise TEXT NOT NULL DEFAULT '',
-  telephone TEXT NOT NULL,
-  dedupe_key TEXT NOT NULL UNIQUE,
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS ticket_accounts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  telephone TEXT NOT NULL UNIQUE,
-  code_hash TEXT NOT NULL,
-  created_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS registrations (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  participant_id INTEGER NOT NULL,
-  activity_id INTEGER NOT NULL,
-  ticket_code TEXT NOT NULL UNIQUE,
-  qr_token TEXT NOT NULL UNIQUE,
-  status TEXT NOT NULL DEFAULT 'valid',
-  created_at INTEGER NOT NULL,
-  UNIQUE(participant_id, activity_id),
-  FOREIGN KEY(participant_id) REFERENCES participants(id) ON DELETE CASCADE,
-  FOREIGN KEY(activity_id) REFERENCES activities(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS attendance (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  registration_id INTEGER NOT NULL UNIQUE,
-  scanned_at INTEGER NOT NULL,
-  device_id TEXT NOT NULL,
-  sync_id TEXT NOT NULL UNIQUE,
-  source TEXT NOT NULL DEFAULT 'online',
-  FOREIGN KEY(registration_id) REFERENCES registrations(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS scanner_devices (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  device_id TEXT NOT NULL UNIQUE,
-  name TEXT NOT NULL,
-  department TEXT NOT NULL DEFAULT 'Protocole',
-  active INTEGER NOT NULL DEFAULT 1,
-  created_at INTEGER NOT NULL,
-  last_sync_at INTEGER
-);
-
-CREATE TABLE IF NOT EXISTS scan_logs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  registration_id INTEGER,
-  ticket_code TEXT NOT NULL,
-  device_id TEXT NOT NULL,
-  result TEXT NOT NULL,
-  scanned_at INTEGER NOT NULL,
-  sync_id TEXT NOT NULL UNIQUE,
-  FOREIGN KEY(registration_id) REFERENCES registrations(id) ON DELETE SET NULL
-);
-`);
-
-const workerColumns = sqlite
-  .prepare("PRAGMA table_info(workers)")
-  .all() as Array<{ name: string }>;
-
-if (!workerColumns.some((column) => column.name === "password_hash")) {
-  sqlite.exec("ALTER TABLE workers ADD COLUMN password_hash TEXT");
+async function raw(query: any): Promise<Row[]> {
+  const result = await db.execute(query);
+  return (result as any).rows || [];
 }
 
-if (!workerColumns.some((column) => column.name === "account_enabled")) {
-  sqlite.exec(
-    "ALTER TABLE workers ADD COLUMN account_enabled INTEGER NOT NULL DEFAULT 0"
-  );
+async function rawRun(query: any): Promise<number> {
+  const result = await db.execute(query);
+  return (result as any).rowCount || 0;
 }
-
-export const db = drizzle(sqlite);
 
 export class DatabaseStorage {
-
-  getAdminByUsername(username: string): Admin | undefined {
-    return db.select().from(admins)
-      .where(eq(admins.username, username)).get();
+  async getAdminByUsername(username: string): Promise<Admin | undefined> {
+    const [admin] = await db.select().from(admins)
+      .where(eq(admins.username, username));
+    return admin;
   }
 
-  countAdmins(): number {
-    return db.select({ c: sql<number>`count(*)` })
-      .from(admins).get()!.c;
+  async countAdmins(): Promise<number> {
+    const [row] = await db.select({ c: sql<number>`count(*)` })
+      .from(admins);
+    return Number(row?.c || 0);
   }
 
-  createAdmin(username: string, passwordHash: string) {
-    return db.insert(admins)
+  async createAdmin(username: string, passwordHash: string) {
+    const [admin] = await db.insert(admins)
       .values({ username, passwordHash })
-      .returning().get();
+      .returning();
+    return admin;
   }
 
-  updateAdminPassword(id: number, passwordHash: string) {
-    db.update(admins).set({ passwordHash })
-      .where(eq(admins.id, id)).run();
+  async updateAdminPassword(id: number, passwordHash: string) {
+    await db.update(admins).set({ passwordHash })
+      .where(eq(admins.id, id));
   }
 
-  getSettings(): SiteSettings {
-    const rows = db.select().from(settings).all();
+  async getSettings(): Promise<SiteSettings> {
+    const rows = await db.select().from(settings);
     const out: Record<string, unknown> = {};
-
     for (const row of rows) {
       out[row.key] = JSON.parse(row.value);
     }
-
     return out as SiteSettings;
   }
 
-  setSettings(patch: Partial<SiteSettings>) {
+  async setSettings(patch: Partial<SiteSettings>): Promise<SiteSettings> {
     for (const [key, value] of Object.entries(patch)) {
-      db.insert(settings)
+      await db.insert(settings)
         .values({ key, value: JSON.stringify(value) })
         .onConflictDoUpdate({
           target: settings.key,
           set: { value: JSON.stringify(value) },
-        })
-        .run();
+        });
     }
-
     return this.getSettings();
   }
 
-  listSlides(): Slide[] {
+  async listSlides(): Promise<Slide[]> {
     return db.select().from(slides)
-      .orderBy(asc(slides.position), asc(slides.id)).all();
+      .orderBy(asc(slides.position), asc(slides.id));
   }
 
-  addSlide(image: string, position: number) {
-    sqlite.exec("UPDATE slides SET position = position + 1");
-    return db.insert(slides).values({ image, position: 0 })
-      .returning().get();
+  async addSlide(image: string, position: number) {
+    await db.update(slides).set({ position: sql`${slides.position} + 1` });
+    const [slide] = await db.insert(slides)
+      .values({ image, position: 0 })
+      .returning();
+    return slide;
   }
 
-  updateSlide(id: number, image: string) {
-    return db.update(slides).set({ image })
-      .where(eq(slides.id, id)).returning().get();
+  async updateSlide(id: number, image: string) {
+    const [slide] = await db.update(slides).set({ image })
+      .where(eq(slides.id, id)).returning();
+    return slide;
   }
 
-  deleteSlide(id: number) {
-    db.delete(slides).where(eq(slides.id, id)).run();
+  async deleteSlide(id: number) {
+    await db.delete(slides).where(eq(slides.id, id));
   }
 
-  listPublications(includeDrafts = false): Publication[] {
-    const query = db.select().from(publications);
-
-    return (includeDrafts
-      ? query
-      : query.where(eq(publications.published, true)))
-      .orderBy(asc(publications.position), desc(publications.id)).all();
-  }
-
-
-  getPublishedPublication(id: number) {
+  async listPublications(includeDrafts = false): Promise<Publication[]> {
+    if (includeDrafts) {
+      return db.select().from(publications)
+        .orderBy(asc(publications.position), desc(publications.id));
+    }
     return db.select().from(publications)
-      .where(and(eq(publications.id, id), eq(publications.published, true)))
-      .get();
+      .where(eq(publications.published, true))
+      .orderBy(asc(publications.position), desc(publications.id));
   }
 
-  publicationSocial(id: number, visitorId: string) {
-    const likes = sqlite.prepare(
-      "SELECT COUNT(*) AS total FROM publication_likes WHERE publication_id = ?"
-    ).get(id) as { total: number };
+  async getPublishedPublication(id: number) {
+    const [publication] = await db.select().from(publications)
+      .where(and(eq(publications.id, id), eq(publications.published, true)));
+    return publication;
+  }
 
-    const comments = sqlite.prepare(
-      "SELECT COUNT(*) AS total FROM publication_comments WHERE publication_id = ?"
-    ).get(id) as { total: number };
-
-    const liked = Boolean(sqlite.prepare(
-      "SELECT 1 FROM publication_likes WHERE publication_id = ? AND visitor_id = ?"
-    ).get(id, visitorId));
-
+  async publicationSocial(id: number, visitorId: string) {
+    const likes = await raw(sql`
+      SELECT COUNT(*)::int AS total
+      FROM publication_likes
+      WHERE publication_id = ${id}
+    `);
+    const comments = await raw(sql`
+      SELECT COUNT(*)::int AS total
+      FROM publication_comments
+      WHERE publication_id = ${id}
+    `);
+    const liked = await raw(sql`
+      SELECT 1
+      FROM publication_likes
+      WHERE publication_id = ${id} AND visitor_id = ${visitorId}
+    `);
     return {
-      likes: likes.total,
-      comments: comments.total,
-      liked,
+      likes: Number(likes[0]?.total || 0),
+      comments: Number(comments[0]?.total || 0),
+      liked: liked.length > 0,
     };
   }
 
-  setPublicationLike(id: number, visitorId: string, liked: boolean) {
+  async setPublicationLike(id: number, visitorId: string, liked: boolean) {
     if (liked) {
-      sqlite.prepare(
-        "INSERT OR IGNORE INTO publication_likes (publication_id, visitor_id, created_at) VALUES (?, ?, ?)"
-      ).run(id, visitorId, Date.now());
+      await db.insert(publicationLikes)
+        .values({ publicationId: id, visitorId, createdAt: Date.now() })
+        .onConflictDoNothing();
     } else {
-      sqlite.prepare(
-        "DELETE FROM publication_likes WHERE publication_id = ? AND visitor_id = ?"
-      ).run(id, visitorId);
+      await db.delete(publicationLikes)
+        .where(and(
+          eq(publicationLikes.publicationId, id),
+          eq(publicationLikes.visitorId, visitorId)
+        ));
     }
     return this.publicationSocial(id, visitorId);
   }
 
-  listPublicationComments(id: number, before?: number) {
-    return sqlite.prepare(`
-      SELECT id, name, content, created_at AS createdAt
+  async listPublicationComments(id: number, before?: number) {
+    return raw(sql`
+      SELECT id, name, content, created_at AS "createdAt"
       FROM publication_comments
-      WHERE publication_id = ? AND id < ?
+      WHERE publication_id = ${id}
+        AND id < ${before ?? Number.MAX_SAFE_INTEGER}
       ORDER BY id DESC
       LIMIT 30
-    `).all(id, before ?? Number.MAX_SAFE_INTEGER) as {
-      id: number;
-      name: string;
-      content: string;
-      createdAt: number;
-    }[];
+    `);
   }
 
-  addPublicationComment(
+  async addPublicationComment(
     id: number,
     visitorId: string,
     name: string,
     content: string
   ) {
-    return sqlite.transaction(() => {
-      const recent = sqlite.prepare(`
-        SELECT created_at AS createdAt
-        FROM publication_comments
-        WHERE visitor_id = ?
-        ORDER BY created_at DESC
-        LIMIT 1
-      `).get(visitorId) as { createdAt: number } | undefined;
-
-      if (recent && Date.now() - recent.createdAt < 30000) {
-        return null;
-      }
-
-      const result = sqlite.prepare(`
-        INSERT INTO publication_comments
-          (publication_id, visitor_id, name, content, created_at)
-        VALUES (?, ?, ?, ?, ?)
-      `).run(id, visitorId, name, content, Date.now());
-
-      return sqlite.prepare(`
-        SELECT id, name, content, created_at AS createdAt
-        FROM publication_comments
-        WHERE id = ?
-      `).get(result.lastInsertRowid);
-    })();
-  }
-
-  deletePublicationComment(id: number) {
-    return sqlite.prepare(
-      "DELETE FROM publication_comments WHERE id = ?"
-    ).run(id).changes > 0;
-  }
-
-  createPublication(a: InsertPublication) {
-    return db.insert(publications).values({
-      ...a,
-      createdAt: Date.now(),
-    }).returning().get();
-  }
-
-  updatePublication(id: number, a: Partial<InsertPublication>) {
-    return db.update(publications).set(a)
-      .where(eq(publications.id, id)).returning().get();
-  }
-
-  deletePublication(id: number) {
-    db.delete(publications).where(eq(publications.id, id)).run();
-  }
-
-  listAnnouncements(includeDrafts = false): Announcement[] {
-    const query = db.select().from(announcements);
-
-    return (includeDrafts
-      ? query
-      : query.where(eq(announcements.published, true)))
-      .orderBy(asc(announcements.date)).all();
-  }
-
-  createAnnouncement(a: InsertAnnouncement) {
-    return db.insert(announcements).values(a).returning().get();
-  }
-
-  updateAnnouncement(id: number, a: Partial<InsertAnnouncement>) {
-    return db.update(announcements).set(a)
-      .where(eq(announcements.id, id)).returning().get();
-  }
-
-  deleteAnnouncement(id: number) {
-    db.delete(announcements).where(eq(announcements.id, id)).run();
-  }
-
-  listActivities(includeDrafts = false): Activity[] {
-    const query = db.select().from(activities);
-
-    return (includeDrafts
-      ? query
-      : query.where(eq(activities.published, true)))
-      .orderBy(desc(activities.upcoming), desc(activities.date)).all();
-  }
-
-  createActivity(a: InsertActivity) {
-    return db.insert(activities).values(a).returning().get();
-  }
-
-  updateActivity(id: number, a: Partial<InsertActivity>) {
-    return db.update(activities).set(a)
-      .where(eq(activities.id, id)).returning().get();
-  }
-
-  deleteActivity(id: number) {
-    db.delete(activities).where(eq(activities.id, id)).run();
-  }
-
-  listSuggestions(status?: string): Suggestion[] {
-    const query = db.select().from(suggestions);
-
-    return (status
-      ? query.where(eq(suggestions.status, status))
-      : query)
-      .orderBy(desc(suggestions.createdAt)).all();
-  }
-
-  createSuggestion(content: string, category: string) {
-    return db.insert(suggestions).values({
-      content,
-      category,
-      status: "pending",
-      likes: 0,
-      createdAt: Date.now(),
-    }).returning().get();
-  }
-
-  setSuggestionStatus(id: number, status: string) {
-    return db.update(suggestions).set({ status })
-      .where(eq(suggestions.id, id)).returning().get();
-  }
-
-  likeSuggestion(id: number, delta: number) {
-    return db.update(suggestions)
-      .set({
-        likes: sql`max(0, ${suggestions.likes} + ${delta})`,
-      })
-      .where(eq(suggestions.id, id)).returning().get();
-  }
-
-  setCreatedAt(id: number, t: number) {
-    db.update(suggestions).set({ createdAt: t })
-      .where(eq(suggestions.id, id)).run();
-  }
-
-  deleteSuggestion(id: number) {
-    db.delete(suggestions).where(eq(suggestions.id, id)).run();
-  }
-
-  listWorkers(): Worker[] {
-    return db.select().from(workers)
-      .orderBy(desc(workers.createdAt)).all();
-  }
-
-  createWorker(w: InsertWorker & { passwordHash?: string }) {
-    return db.insert(workers).values({
-      ...w,
-      statut: "nouveau",
-      createdAt: Date.now(),
-    }).returning().get();
-  }
-
-  setWorkerStatus(id: number, statut: string) {
-    return db.update(workers).set({ statut })
-      .where(eq(workers.id, id)).returning().get();
-  }
-
-  deleteWorker(id: number) {
-    db.delete(workers).where(eq(workers.id, id)).run();
-  }
-
-  getWorkerById(id: number): any {
-    return db.select().from(workers)
-      .where(eq(workers.id, id)).get();
-  }
-
-  getWorkerByWhatsapp(whatsapp: string): any {
-    return sqlite.prepare(`
-      SELECT id, nom, whatsapp, password_hash, account_enabled,
-             statut, departement
-      FROM workers
-      WHERE whatsapp = ?
+    const recent = await raw(sql`
+      SELECT created_at AS "createdAt"
+      FROM publication_comments
+      WHERE visitor_id = ${visitorId}
+      ORDER BY created_at DESC
       LIMIT 1
-    `).get(whatsapp);
+    `);
+
+    if (
+      recent[0] &&
+      Date.now() - Number(recent[0].createdAt) < 30000
+    ) {
+      return null;
+    }
+
+    const [comment] = await db.insert(publicationComments)
+      .values({
+        publicationId: id,
+        visitorId,
+        name,
+        content,
+        createdAt: Date.now(),
+      })
+      .returning();
+
+    return comment;
   }
 
-  ensureChatTable() {
-    sqlite.exec(`
-      CREATE TABLE IF NOT EXISTS chat_messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        worker_id INTEGER NOT NULL,
-        nom TEXT NOT NULL,
-        content TEXT NOT NULL,
-        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  async deletePublicationComment(id: number) {
+    const deleted = await db.delete(publicationComments)
+      .where(eq(publicationComments.id, id))
+      .returning();
+    return deleted.length > 0;
+  }
+
+  async createPublication(a: InsertPublication) {
+    const [publication] = await db.insert(publications)
+      .values({ ...a, createdAt: Date.now() })
+      .returning();
+    return publication;
+  }
+
+  async updatePublication(id: number, a: Partial<InsertPublication>) {
+    const [publication] = await db.update(publications).set(a)
+      .where(eq(publications.id, id)).returning();
+    return publication;
+  }
+
+  async deletePublication(id: number) {
+    await db.delete(publications).where(eq(publications.id, id));
+  }
+
+  async listAnnouncements(includeDrafts = false): Promise<Announcement[]> {
+    if (includeDrafts) {
+      return db.select().from(announcements)
+        .orderBy(asc(announcements.date));
+    }
+    return db.select().from(announcements)
+      .where(eq(announcements.published, true))
+      .orderBy(asc(announcements.date));
+  }
+
+  async createAnnouncement(a: InsertAnnouncement) {
+    const [announcement] = await db.insert(announcements)
+      .values(a).returning();
+    return announcement;
+  }
+
+  async updateAnnouncement(id: number, a: Partial<InsertAnnouncement>) {
+    const [announcement] = await db.update(announcements).set(a)
+      .where(eq(announcements.id, id)).returning();
+    return announcement;
+  }
+
+  async deleteAnnouncement(id: number) {
+    await db.delete(announcements).where(eq(announcements.id, id));
+  }
+
+  async listActivities(includeDrafts = false): Promise<Activity[]> {
+    if (includeDrafts) {
+      return db.select().from(activities)
+        .orderBy(desc(activities.upcoming), desc(activities.date));
+    }
+    return db.select().from(activities)
+      .where(eq(activities.published, true))
+      .orderBy(desc(activities.upcoming), desc(activities.date));
+  }
+
+  async createActivity(a: InsertActivity) {
+    const [activity] = await db.insert(activities)
+      .values(a).returning();
+    return activity;
+  }
+
+  async updateActivity(id: number, a: Partial<InsertActivity>) {
+    const [activity] = await db.update(activities).set(a)
+      .where(eq(activities.id, id)).returning();
+    return activity;
+  }
+
+  async deleteActivity(id: number) {
+    await db.delete(activities).where(eq(activities.id, id));
+  }
+
+  async listSuggestions(status?: string): Promise<Suggestion[]> {
+    if (status) {
+      return db.select().from(suggestions)
+        .where(eq(suggestions.status, status))
+        .orderBy(desc(suggestions.createdAt));
+    }
+    return db.select().from(suggestions)
+      .orderBy(desc(suggestions.createdAt));
+  }
+
+  async createSuggestion(content: string, category: string) {
+    const [suggestion] = await db.insert(suggestions)
+      .values({
+        content,
+        category,
+        status: "pending",
+        likes: 0,
+        createdAt: Date.now(),
+      })
+      .returning();
+    return suggestion;
+  }
+
+  async setSuggestionStatus(id: number, status: string) {
+    const [suggestion] = await db.update(suggestions)
+      .set({ status })
+      .where(eq(suggestions.id, id)).returning();
+    return suggestion;
+  }
+
+  async likeSuggestion(id: number, delta: number) {
+    const [suggestion] = await db.update(suggestions)
+      .set({
+        likes: sql`greatest(0, ${suggestions.likes} + ${delta})`,
+      })
+      .where(eq(suggestions.id, id)).returning();
+    return suggestion;
+  }
+
+  async setCreatedAt(id: number, t: number) {
+    await db.update(suggestions).set({ createdAt: t })
+      .where(eq(suggestions.id, id));
+  }
+
+  async deleteSuggestion(id: number) {
+    await db.delete(suggestions).where(eq(suggestions.id, id));
+  }
+
+  async listWorkers(): Promise<Worker[]> {
+    return db.select().from(workers)
+      .orderBy(desc(workers.createdAt));
+  }
+
+  async createWorker(w: InsertWorker & { passwordHash?: string }) {
+    const [worker] = await db.insert(workers)
+      .values({
+        ...w,
+        statut: "nouveau",
+        createdAt: Date.now(),
+      })
+      .returning();
+    return worker;
+  }
+
+  async setWorkerStatus(id: number, statut: string) {
+    const [worker] = await db.update(workers).set({ statut })
+      .where(eq(workers.id, id)).returning();
+    return worker;
+  }
+
+  async deleteWorker(id: number) {
+    await db.delete(workers).where(eq(workers.id, id));
+  }
+
+  async getWorkerById(id: number): Promise<any> {
+    const [worker] = await db.select().from(workers)
+      .where(eq(workers.id, id));
+    return worker;
+  }
+
+  async getWorkerByWhatsapp(whatsapp: string): Promise<any> {
+    const rows = await raw(sql`
+      SELECT id, nom, whatsapp, password_hash AS "passwordHash",
+             account_enabled AS "accountEnabled", statut, departement
+      FROM workers
+      WHERE whatsapp = ${whatsapp}
+      LIMIT 1
+    `);
+    return rows[0];
+  }
+
+  async listChatMessages(): Promise<any[]> {
+    return raw(sql`
+      SELECT * FROM chat_messages
+      ORDER BY id ASC
+      LIMIT 200
+    `);
+  }
+
+  async addChatMessage(workerId: number, nom: string, content: string) {
+    await rawRun(sql`
+      INSERT INTO chat_messages (worker_id, nom, content, created_at)
+      VALUES (${workerId}, ${nom}, ${content}, ${new Date().toISOString()})
+    `);
+  }
+
+  async getDepartmentByName(name: string): Promise<any> {
+    const rows = await raw(sql`
+      SELECT id, name FROM departments
+      WHERE name = ${name}
+      LIMIT 1
+    `);
+    return rows[0];
+  }
+
+  async confirmWorker(id: number) {
+    return rawRun(sql`
+      UPDATE workers
+      SET statut = 'confirme', account_enabled = true
+      WHERE id = ${id}
+    `);
+  }
+
+  async createManualWorker(input: {
+    nom: string;
+    whatsapp: string;
+    departement: string;
+  }): Promise<any> {
+    const rows = await raw(sql`
+      INSERT INTO workers
+        (nom, whatsapp, departement, statut, password_hash, account_enabled, created_at)
+      VALUES (
+        ${input.nom}, ${input.whatsapp}, ${input.departement},
+        'ajoute_par_chef', '', false, ${Date.now()}
+      )
+      RETURNING *
+    `);
+    return rows[0];
+  }
+
+  async listDepartmentWorkers(departmentName: string): Promise<any[]> {
+    return raw(sql`
+      SELECT id, nom, whatsapp, departement, statut
+      FROM workers
+      WHERE departement = ${departmentName}
+      ORDER BY nom
+    `);
+  }
+
+  async registerWorker(input: {
+    nom: string;
+    whatsapp: string;
+    departement: string;
+    passwordHash: string;
+  }) {
+    return rawRun(sql`
+      INSERT INTO workers
+        (nom, whatsapp, departement, statut, password_hash, account_enabled, created_at)
+      VALUES (
+        ${input.nom}, ${input.whatsapp}, ${input.departement},
+        'en_attente', ${input.passwordHash}, false, ${Date.now()}
       )
     `);
   }
 
-  listChatMessages(): any[] {
-    this.ensureChatTable();
-    return sqlite.prepare(
-      "SELECT * FROM chat_messages ORDER BY id ASC LIMIT 200"
-    ).all() as any[];
+  async rejectWorker(id: number) {
+    await db.update(workers).set({ statut: "refuse" })
+      .where(eq(workers.id, id));
   }
 
-  addChatMessage(workerId: number, nom: string, content: string) {
-    this.ensureChatTable();
-    return sqlite.prepare(
-      "INSERT INTO chat_messages (worker_id, nom, content) VALUES (?, ?, ?)"
-    ).run(workerId, nom, content);
-  }
-  getDepartmentByName(name: string): any {
-    return sqlite.prepare(
-      "SELECT id, name FROM departments WHERE name = ? LIMIT 1"
-    ).get(name) as any;
-  }
-
-  confirmWorker(id: number) {
-    return sqlite.prepare(
-      "UPDATE workers SET statut = 'confirme', account_enabled = 1 WHERE id = ?"
-    ).run(id);
+  async findWorkerByWhatsappAndDepartment(
+    whatsapp: string,
+    departement: string
+  ): Promise<any> {
+    const rows = await raw(sql`
+      SELECT * FROM workers
+      WHERE whatsapp = ${whatsapp} AND departement = ${departement}
+      LIMIT 1
+    `);
+    return rows[0];
   }
 
-  createManualWorker(input: { nom: string; whatsapp: string; departement: string }) {
-    const result = sqlite.prepare(`
-      INSERT INTO workers
-        (nom, whatsapp, departement, statut, password_hash, account_enabled, created_at)
-      VALUES (?, ?, ?, 'ajoute_par_chef', '', 0, ?)
-    `).run(
-      input.nom,
-      input.whatsapp,
-      input.departement,
-      Date.now()
-    );
-
-    return sqlite.prepare(`
-      SELECT *
-      FROM workers
-      WHERE id = ?
-    `).get(Number(result.lastInsertRowid));
+  async findWorkerByLogin(
+    nom: string,
+    departement: string
+  ): Promise<any> {
+    const rows = await raw(sql`
+      SELECT * FROM workers
+      WHERE nom = ${nom} AND departement = ${departement}
+      LIMIT 1
+    `);
+    return rows[0];
   }
 
-  listDepartmentWorkers(departmentName: string): any[] {
-    return sqlite.prepare(
-      "SELECT id, nom, whatsapp, departement, statut FROM workers WHERE departement = ? ORDER BY nom"
-    ).all(departmentName) as any[];
-  }
-
-  registerWorker(input: { nom: string; whatsapp: string; departement: string; passwordHash: string }) {
-    return sqlite
-      .prepare(
-        "INSERT INTO workers (nom, whatsapp, departement, statut, password_hash, account_enabled, created_at) VALUES (?, ?, ?, 'en_attente', ?, 0, ?)"
-      )
-      .run(input.nom, input.whatsapp, input.departement, input.passwordHash, Date.now());
-  }
-
-  rejectWorker(id: number) {
-    db.update(workers).set({ statut: "refuse" }).where(eq(workers.id, id)).run();
-  }
-
-  findWorkerByWhatsappAndDepartment(whatsapp: string, departement: string) {
-    return sqlite
-      .prepare("SELECT * FROM workers WHERE whatsapp = ? AND departement = ?")
-      .get(whatsapp, departement) as any;
-  }
-
-  findWorkerByLogin(nom: string, departement: string) {
-    return sqlite
-      .prepare("SELECT * FROM workers WHERE nom = ? AND departement = ?")
-      .get(nom, departement) as any;
-  }
-
-  setWorkerPassword(id: number, passwordHash: string) {
-    return sqlite.prepare(`
+  async setWorkerPassword(id: number, passwordHash: string) {
+    return rawRun(sql`
       UPDATE workers
-      SET password_hash = ?, account_enabled = 1
-      WHERE id = ?
-    `).run(passwordHash, id);
+      SET password_hash = ${passwordHash}, account_enabled = true
+      WHERE id = ${id}
+    `);
   }
 
-  getWorkerDepartments(workerId: number): any[] {
-    return sqlite.prepare(`
+  async getWorkerDepartments(workerId: number): Promise<any[]> {
+    return raw(sql`
       SELECT
         d.id,
         d.name,
         wd.role,
-        wd.chief_position
+        wd.chief_position AS "chiefPosition"
       FROM worker_departments wd
       INNER JOIN departments d ON d.id = wd.department_id
-      WHERE wd.worker_id = ?
+      WHERE wd.worker_id = ${workerId}
       ORDER BY d.name
-    `).all(workerId) as any[];
+    `);
   }
 
-  assignWorkerToDepartment(
+  async assignWorkerToDepartment(
     workerId: number,
     departmentId: number,
     role: string,
     chiefPosition: string
   ) {
-    const department = sqlite.prepare(`
-      SELECT id FROM departments WHERE id = ?
-    `).get(departmentId);
-
+    const department = await this.getDepartmentById(departmentId);
     if (!department) {
       throw new Error("Département introuvable.");
     }
 
-    return sqlite.prepare(`
+    return rawRun(sql`
       INSERT INTO worker_departments
         (worker_id, department_id, role, chief_position)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(worker_id, department_id)
+      VALUES (${workerId}, ${departmentId}, ${role}, ${chiefPosition})
+      ON CONFLICT (worker_id, department_id)
       DO UPDATE SET
-        role = excluded.role,
-        chief_position = excluded.chief_position
-    `).run(workerId, departmentId, role, chiefPosition);
+        role = EXCLUDED.role,
+        chief_position = EXCLUDED.chief_position
+    `);
   }
 
-  removeWorkerFromDepartment(workerId: number, departmentId: number) {
-    return sqlite.prepare(`
+  async getDepartmentById(id: number): Promise<any> {
+    const rows = await raw(sql`
+      SELECT id, name FROM departments WHERE id = ${id} LIMIT 1
+    `);
+    return rows[0];
+  }
+
+  async removeWorkerFromDepartment(workerId: number, departmentId: number) {
+    return rawRun(sql`
       DELETE FROM worker_departments
-      WHERE worker_id = ? AND department_id = ?
-    `).run(workerId, departmentId);
+      WHERE worker_id = ${workerId} AND department_id = ${departmentId}
+    `);
   }
 
-  addWorkerMessage(workerId: number, message: string) {
-    return sqlite.prepare(`
+  async addWorkerMessage(workerId: number, message: string) {
+    await rawRun(sql`
       INSERT INTO worker_messages (worker_id, content, created_at)
-      VALUES (?, ?, ?)
-    `).run(workerId, message, Date.now());
+      VALUES (${workerId}, ${message}, ${Date.now()})
+    `);
   }
 
-  listWorkerMessages(limit = 100): any[] {
-    return sqlite.prepare(`
+  async listWorkerMessages(limit = 100): Promise<any[]> {
+    const safeLimit = Math.min(Math.max(limit, 1), 200);
+    return raw(sql`
       SELECT
         m.id,
         m.content,
-        m.created_at,
-        w.nom AS worker_name
+        m.created_at AS "createdAt",
+        w.nom AS "workerName"
       FROM worker_messages m
       INNER JOIN workers w ON w.id = m.worker_id
       ORDER BY m.created_at DESC
-      LIMIT ?
-    `).all(Math.min(Math.max(limit, 1), 200)) as any[];
+      LIMIT ${safeLimit}
+    `);
   }
 
-  listContributions(): Contribution[] {
+  async listContributions(): Promise<Contribution[]> {
     return db.select().from(contributions)
-      .orderBy(desc(contributions.createdAt)).all();
+      .orderBy(desc(contributions.createdAt));
   }
 
-  createContribution(c: InsertContribution) {
-    return db.insert(contributions).values({
-      ...c,
-      createdAt: Date.now(),
-    }).returning().get();
+  async createContribution(c: InsertContribution) {
+    const [contribution] = await db.insert(contributions)
+      .values({ ...c, createdAt: Date.now() })
+      .returning();
+    return contribution;
   }
 
-  deleteContribution(id: number) {
-    db.delete(contributions).where(eq(contributions.id, id)).run();
+  async deleteContribution(id: number) {
+    await db.delete(contributions).where(eq(contributions.id, id));
   }
 
-  listDepartments() {
-    return sqlite.prepare(`
+  async listDepartments(): Promise<any[]> {
+    return raw(sql`
       SELECT id, name, description
       FROM departments
       ORDER BY name ASC
-    `).all();
+    `);
   }
 
-  createDepartment(name: string, description: string) {
-    return sqlite.prepare(`
+  async createDepartment(name: string, description: string) {
+    return rawRun(sql`
       INSERT INTO departments (name, description, created_at)
-      VALUES (?, ?, ?)
-    `).run(name, description, Date.now());
+      VALUES (${name}, ${description}, ${Date.now()})
+    `);
   }
 
-  listDepartmentAnnouncements(workerId: number) {
-    return sqlite.prepare(`
+  async listDepartmentAnnouncements(workerId: number): Promise<any[]> {
+    return raw(sql`
       SELECT
         a.id,
-        a.department_id AS departmentId,
+        a.department_id AS "departmentId",
         a.title,
         a.content,
         a.author,
-        a.created_at AS createdAt,
-        d.name AS departmentName
+        a.created_at AS "createdAt",
+        d.name AS "departmentName"
       FROM department_announcements a
-      LEFT JOIN departments d
-        ON d.id = a.department_id
+      LEFT JOIN departments d ON d.id = a.department_id
       WHERE
         a.department_id IS NULL
         OR a.department_id IN (
           SELECT department_id
           FROM worker_departments
-          WHERE worker_id = ?
+          WHERE worker_id = ${workerId}
         )
       ORDER BY a.created_at DESC
-    `).all(workerId);
+    `);
   }
 
-  listAllDepartmentAnnouncements() {
-    return sqlite.prepare(`
+  async listAllDepartmentAnnouncements(): Promise<any[]> {
+    return raw(sql`
       SELECT
         a.id,
-        a.department_id AS departmentId,
+        a.department_id AS "departmentId",
         a.title,
         a.content,
         a.author,
-        a.created_at AS createdAt,
-        d.name AS departmentName
+        a.created_at AS "createdAt",
+        d.name AS "departmentName"
       FROM department_announcements a
-      LEFT JOIN departments d
-        ON d.id = a.department_id
+      LEFT JOIN departments d ON d.id = a.department_id
       ORDER BY a.created_at DESC
-    `).all();
+    `);
   }
 
-  createDepartmentAnnouncement(
+  async createDepartmentAnnouncement(
     departmentId: number | null,
     title: string,
     content: string,
     author: string
   ) {
     if (departmentId !== null) {
-      const department = sqlite.prepare(`
-        SELECT id FROM departments WHERE id = ?
-      `).get(departmentId);
-
+      const department = await this.getDepartmentById(departmentId);
       if (!department) {
         throw new Error("Département introuvable.");
       }
     }
 
-    return sqlite.prepare(`
+    return rawRun(sql`
       INSERT INTO department_announcements
         (department_id, title, content, author, created_at)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(departmentId, title, content, author, Date.now());
+      VALUES (${departmentId}, ${title}, ${content}, ${author}, ${Date.now()})
+    `);
   }
-
-  // ---------- Billetterie ----------
 
   normalizePhoneNumber(telephone: string) {
     const digits = telephone.replace(/[^0-9]/g, "");
@@ -831,34 +653,34 @@ export class DatabaseStorage {
     return digits;
   }
 
-  ensureTicketAccount(telephone: string, codeHash: string) {
+  async ensureTicketAccount(telephone: string, codeHash: string) {
     const normalized = this.normalizePhoneNumber(telephone);
-    const existing = db.select().from(ticketAccounts)
-      .where(eq(ticketAccounts.telephone, normalized))
-      .get();
-
+    const existing = await this.getTicketAccount(normalized);
     if (existing) return existing;
 
-    return db.insert(ticketAccounts)
+    const [account] = await db.insert(ticketAccounts)
       .values({
         telephone: normalized,
         codeHash,
         createdAt: Date.now(),
       })
-      .returning()
-      .get();
+      .returning();
+    return account;
   }
 
-  getTicketAccount(telephone: string) {
-    return db.select().from(ticketAccounts)
-      .where(eq(ticketAccounts.telephone, this.normalizePhoneNumber(telephone)))
-      .get();
+  async getTicketAccount(telephone: string) {
+    const [account] = await db.select().from(ticketAccounts)
+      .where(eq(
+        ticketAccounts.telephone,
+        this.normalizePhoneNumber(telephone)
+      ));
+    return account;
   }
 
-  createParticipant(data: InsertParticipant): {
+  async createParticipant(data: InsertParticipant): Promise<{
     participant: Participant;
     created: boolean;
-  } {
+  }> {
     const dedupeKey = crypto
       .createHash("sha256")
       .update([
@@ -869,64 +691,60 @@ export class DatabaseStorage {
       ].map((v) => v.trim().toLowerCase()).join("|"))
       .digest("hex");
 
-    const existing = db.select().from(participants)
-      .where(eq(participants.dedupeKey, dedupeKey))
-      .get();
+    const [existing] = await db.select().from(participants)
+      .where(eq(participants.dedupeKey, dedupeKey));
 
     if (existing) {
       return { participant: existing, created: false };
     }
 
-    const participant = db.insert(participants)
+    const [participant] = await db.insert(participants)
       .values({
         ...data,
         dedupeKey,
         createdAt: Date.now(),
       })
-      .returning().get();
+      .returning();
 
     return { participant, created: true };
   }
 
-  listParticipants(search = ""): Participant[] {
-    const term = `%${search.trim().toLowerCase()}%`;
-
+  async listParticipants(search = ""): Promise<Participant[]> {
     if (!search.trim()) {
       return db.select().from(participants)
-        .orderBy(desc(participants.createdAt)).all();
+return db.select().from(participants)
+        .orderBy(desc(participants.createdAt));
     }
 
-    return sqlite.prepare(`
+    const term = `%${search.trim().toLowerCase()}%`;
+    return raw(sql`
       SELECT * FROM participants
-      WHERE lower(nom) LIKE ?
-         OR lower(postnom) LIKE ?
-         OR lower(prenom) LIKE ?
-         OR telephone LIKE ?
+      WHERE lower(nom) LIKE ${term}
+         OR lower(postnom) LIKE ${term}
+         OR lower(prenom) LIKE ${term}
+         OR telephone LIKE ${term}
       ORDER BY created_at DESC
-    `).all(term, term, term, term) as Participant[];
+    `) as Promise<Participant[]>;
   }
 
-  createRegistration(
+  async createRegistration(
     participantId: number,
     activityId: number
-  ): {
+  ): Promise<{
     registration: Registration;
     created: boolean;
-  } {
-    const existing = db.select().from(registrations)
-      .where(
-        and(
-          eq(registrations.participantId, participantId),
-          eq(registrations.activityId, activityId)
-        )
-      )
-      .get();
+  }> {
+    const [existing] = await db.select().from(registrations)
+      .where(and(
+        eq(registrations.participantId, participantId),
+        eq(registrations.activityId, activityId)
+      ));
 
     if (existing) {
       return { registration: existing, created: false };
     }
 
-    const registration = db.insert(registrations)
+    const [registration] = await db.insert(registrations)
       .values({
         participantId,
         activityId,
@@ -935,18 +753,17 @@ export class DatabaseStorage {
         status: "valid",
         createdAt: Date.now(),
       })
-      .returning().get();
+      .returning();
 
     return { registration, created: true };
   }
 
-
-  canReadAttendance(workerId: number): boolean {
-    const row = sqlite.prepare(`
+  async canReadAttendance(workerId: number): Promise<boolean> {
+    const rows = await raw(sql`
       SELECT w.id
       FROM workers w
-      WHERE w.id = ?
-        AND w.account_enabled = 1
+      WHERE w.id = ${workerId}
+        AND w.account_enabled = true
         AND (
           lower(trim(w.departement)) = 'protocole'
           OR EXISTS (
@@ -958,117 +775,120 @@ export class DatabaseStorage {
           )
         )
       LIMIT 1
-    `).get(workerId);
-    return Boolean(row);
+    `);
+    return rows.length > 0;
   }
 
-  listActivityAttendance(activityId: number): any[] {
-    return sqlite.prepare(`
+  async listActivityAttendance(activityId: number): Promise<any[]> {
+    return raw(sql`
       SELECT
-        at.id AS attendanceId,
-        r.ticket_code AS ticketCode,
+        at.id AS "attendanceId",
+        r.ticket_code AS "ticketCode",
         p.nom,
         p.postnom,
         p.prenom,
         p.telephone,
         p.quartier,
         p.eglise,
-        a.id AS activityId,
-        a.title AS activityTitle,
-        a.date AS activityDate,
-        a.lieu AS activityLieu,
-        at.scanned_at AS scannedAt,
-        at.device_id AS deviceId,
-        COALESCE(w.nom, 'Non renseigné') AS scannedBy
+        a.id AS "activityId",
+        a.title AS "activityTitle",
+        a.date AS "activityDate",
+        a.lieu AS "activityLieu",
+        at.scanned_at AS "scannedAt",
+        at.device_id AS "deviceId",
+        COALESCE(w.nom, 'Non renseigné') AS "scannedBy"
       FROM attendance at
       INNER JOIN registrations r ON r.id = at.registration_id
       INNER JOIN participants p ON p.id = r.participant_id
       INNER JOIN activities a ON a.id = r.activity_id
-      LEFT JOIN workers w ON at.source = ('worker:' || w.id)
-      WHERE a.id = ?
+      LEFT JOIN workers w ON at.source = ('worker:' || w.id::text)
+      WHERE a.id = ${activityId}
       ORDER BY at.scanned_at DESC, at.id DESC
-    `).all(activityId) as any[];
+    `);
   }
 
-  listTicketsByPhone(telephone: string) {
+  async listTicketsByPhone(telephone: string) {
     const normalized = this.normalizePhoneNumber(telephone);
     if (!normalized) return [];
 
-    return sqlite.prepare(`
+    return raw(sql`
       SELECT
-        r.ticket_code AS ticketCode,
+        r.ticket_code AS "ticketCode",
         r.status,
-        a.title AS activityTitle,
-        a.date AS activityDate,
-        a.lieu AS activityLieu,
-        a.theme AS activityTheme
+        a.title AS "activityTitle",
+        a.date AS "activityDate",
+        a.lieu AS "activityLieu",
+        a.theme AS "activityTheme"
       FROM participants p
       JOIN registrations r ON r.participant_id = p.id
       JOIN activities a ON a.id = r.activity_id
-      WHERE REPLACE(REPLACE(REPLACE(REPLACE(p.telephone, '+', ''), ' ', ''), '-', ''), '(', '') = ?
+      WHERE REPLACE(REPLACE(REPLACE(REPLACE(
+        p.telephone, '+', ''), ' ', ''), '-', ''), '(', '') = ${normalized}
       ORDER BY r.created_at DESC
-    `).all(normalized) as any[];
+    `);
   }
 
-  getTicketByCode(ticketCode: string) {
-    return sqlite.prepare(`
+  async getTicketByCode(ticketCode: string): Promise<any> {
+    const rows = await raw(sql`
       SELECT
-        r.id AS registrationId,
-        r.ticket_code AS ticketCode,
-        r.qr_token AS qrToken,
+        r.id AS "registrationId",
+        r.ticket_code AS "ticketCode",
+        r.qr_token AS "qrToken",
         r.status,
-        r.created_at AS createdAt,
-        p.id AS participantId,
+        r.created_at AS "createdAt",
+        p.id AS "participantId",
         p.nom,
         p.postnom,
         p.prenom,
         p.quartier,
         p.eglise,
         p.telephone,
-        a.id AS activityId,
-        a.title AS activityTitle,
-        a.date AS activityDate,
-        a.lieu AS activityLieu
+        a.id AS "activityId",
+        a.title AS "activityTitle",
+        a.date AS "activityDate",
+        a.lieu AS "activityLieu"
       FROM registrations r
       INNER JOIN participants p ON p.id = r.participant_id
       INNER JOIN activities a ON a.id = r.activity_id
-      WHERE r.ticket_code = ?
+      WHERE r.ticket_code = ${ticketCode}
       LIMIT 1
-    `).get(ticketCode) as any;
+    `);
+    return rows[0];
   }
 
-  getScannerTicket(value: string) {
-    return sqlite.prepare(`
+  async getScannerTicket(value: string): Promise<any> {
+    const rows = await raw(sql`
       SELECT
-        r.id AS registrationId,
-        r.ticket_code AS ticketCode,
-        r.qr_token AS qrToken,
+        r.id AS "registrationId",
+        r.ticket_code AS "ticketCode",
+        r.qr_token AS "qrToken",
         r.status,
-        r.created_at AS createdAt,
-        p.id AS participantId,
+        r.created_at AS "createdAt",
+        p.id AS "participantId",
         p.nom,
         p.postnom,
         p.prenom,
         p.quartier,
         p.eglise,
         p.telephone,
-        a.id AS activityId,
-        a.title AS activityTitle,
-        a.date AS activityDate,
-        a.lieu AS activityLieu
+        a.id AS "activityId",
+        a.title AS "activityTitle",
+        a.date AS "activityDate",
+        a.lieu AS "activityLieu"
       FROM registrations r
       INNER JOIN participants p ON p.id = r.participant_id
       INNER JOIN activities a ON a.id = r.activity_id
-      WHERE r.ticket_code = ? OR r.qr_token = ?
+      WHERE r.ticket_code = ${value} OR r.qr_token = ${value}
       LIMIT 1
-    `).get(value, value) as any;
+    `);
+    return rows[0];
   }
 
-  listScanLogs() {
+  async listScanLogs() {
     return db.select().from(scanLogs);
   }
 
-  recordScan(input: {
+  async recordScan(input: {
     ticketCode: string;
     deviceId: string;
     syncId: string;
@@ -1077,8 +897,7 @@ export class DatabaseStorage {
   }) {
     const scannedAt = input.scannedAt || Date.now();
     const source = input.source || "online";
-
-    const ticket = this.getTicketByCode(input.ticketCode);
+    const ticket = await this.getTicketByCode(input.ticketCode);
 
     let result = "valid";
     let registrationId: number | null = null;
@@ -1089,8 +908,7 @@ export class DatabaseStorage {
       result = "cancelled";
     } else {
       registrationId = Number(ticket.registrationId);
-
-      const inserted = db.insert(attendance)
+      const inserted = await db.insert(attendance)
         .values({
           registrationId,
           scannedAt,
@@ -1099,15 +917,13 @@ export class DatabaseStorage {
           source,
         })
         .onConflictDoNothing()
-        .run();
+        .returning();
 
-      result = inserted.changes > 0
-        ? "valid"
-        : "already_scanned";
+      result = inserted.length > 0 ? "valid" : "already_scanned";
     }
 
     if (registrationId !== null) {
-      db.insert(scanLogs)
+      await db.insert(scanLogs)
         .values({
           registrationId,
           ticketCode: input.ticketCode,
@@ -1116,8 +932,7 @@ export class DatabaseStorage {
           scannedAt,
           syncId: input.syncId,
         })
-        .onConflictDoNothing()
-        .run();
+        .onConflictDoNothing();
     }
 
     return {
@@ -1126,36 +941,36 @@ export class DatabaseStorage {
     };
   }
 
-  syncOfflineScans(deviceId: string, scans: Array<{
+  async syncOfflineScans(deviceId: string, scans: Array<{
     ticketCode: string;
     scannedAt: number;
     syncId: string;
   }>) {
-    const results = scans.map((scan) => ({
-      ...this.recordScan({
+    const results = [];
+    for (const scan of scans) {
+      const result = await this.recordScan({
         ticketCode: scan.ticketCode,
         deviceId,
         syncId: scan.syncId,
         scannedAt: scan.scannedAt,
         source: "offline_synced",
-      }),
-      syncId: scan.syncId,
-    }));
+      });
+      results.push({ ...result, syncId: scan.syncId });
+    }
 
-    db.update(scannerDevices)
+    await db.update(scannerDevices)
       .set({ lastSyncAt: Date.now() })
-      .where(eq(scannerDevices.deviceId, deviceId))
-      .run();
+      .where(eq(scannerDevices.deviceId, deviceId));
 
     return results;
   }
 
-  registerScannerDevice(data: {
+  async registerScannerDevice(data: {
     deviceId: string;
     name: string;
     department?: string;
   }) {
-    return db.insert(scannerDevices)
+    const [device] = await db.insert(scannerDevices)
       .values({
         deviceId: data.deviceId,
         name: data.name,
@@ -1166,96 +981,99 @@ export class DatabaseStorage {
         target: scannerDevices.deviceId,
         set: { name: data.name },
       })
-      .returning().get();
+      .returning();
+    return device;
   }
 
-  listScannerDevices(): ScannerDevice[] {
+  async listScannerDevices(): Promise<ScannerDevice[]> {
     return db.select().from(scannerDevices)
-      .orderBy(asc(scannerDevices.name)).all();
+      .orderBy(asc(scannerDevices.name));
   }
 
-  ticketStats() {
-    const participantsCount = db.select({
+  async ticketStats() {
+    const [participantsCount] = await db.select({
       c: sql<number>`count(*)`,
-    }).from(participants).get()!.c;
+    }).from(participants);
 
-    const ticketsCount = db.select({
+    const [ticketsCount] = await db.select({
       c: sql<number>`count(*)`,
-    }).from(registrations).get()!.c;
+    }).from(registrations);
 
-    const attendanceCount = db.select({
+    const [attendanceCount] = await db.select({
       c: sql<number>`count(*)`,
-    }).from(attendance).get()!.c;
+    }).from(attendance);
 
-    const activitiesCount = db.select({
+    const [activitiesCount] = await db.select({
       c: sql<number>`count(*)`,
-    }).from(activities).get()!.c;
+    }).from(activities);
 
     return {
-      participants: participantsCount,
-      tickets: ticketsCount,
-      attendance: attendanceCount,
-      activities: activitiesCount,
+      participants: Number(participantsCount?.c || 0),
+      tickets: Number(ticketsCount?.c || 0),
+      attendance: Number(attendanceCount?.c || 0),
+      activities: Number(activitiesCount?.c || 0),
     };
   }
 
-  attendanceByActivity() {
-    return sqlite.prepare(`
+  async attendanceByActivity(): Promise<any[]> {
+    return raw(sql`
       SELECT
-        a.id AS activityId,
-        a.title AS activityTitle,
-        COUNT(att.id) AS attendance
+        a.id AS "activityId",
+        a.title AS "activityTitle",
+        COUNT(att.id)::int AS attendance
       FROM activities a
       LEFT JOIN registrations r ON r.activity_id = a.id
       LEFT JOIN attendance att ON att.registration_id = r.id
       GROUP BY a.id, a.title
       ORDER BY a.date ASC
-    `).all();
+    `);
   }
 
-  stats() {
-    const count = (table: any, condition?: any) =>
-      (condition
-        ? db.select({ c: sql<number>`count(*)` })
-            .from(table).where(condition)
-        : db.select({ c: sql<number>`count(*)` }).from(table)
-      ).get()!.c;
+  async stats() {
+    const count = async (table: any, condition?: any) => {
+      const query = db.select({ c: sql<number>`count(*)` }).from(table);
+      const [row] = condition
+        ? await query.where(condition)
+        : await query;
+      return Number(row?.c || 0);
+    };
+
+    const workersConfirmed = await count(
+      workers,
+      eq(workers.statut, "confirme")
+    );
+    const workersTotal = await count(workers);
 
     return {
-      workers: count(workers),
-      contributions: count(contributions),
-      announcements: count(announcements),
-      activities: count(activities),
-      participants: count(participants),
-      tickets: count(registrations),
-      attendance: count(attendance),
-      suggestionsPending: count(
+      workers: workersTotal,
+      contributions: await count(contributions),
+      announcements: await count(announcements),
+      activities: await count(activities),
+      participants: await count(participants),
+      tickets: await count(registrations),
+      attendance: await count(attendance),
+      suggestionsPending: await count(
         suggestions,
         eq(suggestions.status, "pending")
       ),
-      suggestionsApproved: count(
+      suggestionsApproved: await count(
         suggestions,
         eq(suggestions.status, "approved")
       ),
-      workersConfirmed: count(
-        workers,
-        eq(workers.statut, "confirme")
-      ),
-      workersPending:
-        count(workers) -
-        count(workers, eq(workers.statut, "confirme")),
-      byDepartement: db.select({
+      workersConfirmed,
+      workersPending: workersTotal - workersConfirmed,
+      byDepartement: await db.select({
         departement: workers.departement,
         c: sql<number>`count(*)`,
-      }).from(workers)
-        .groupBy(workers.departement).all(),
-      departments: this.listDepartments(),
+      }).from(workers).groupBy(workers.departement),
+      departments: await this.listDepartments(),
     };
   }
 
-  isEmpty() {
-    return db.select({ c: sql<number>`count(*)` })
-      .from(settings).get()!.c === 0;
+  async isEmpty(): Promise<boolean> {
+    const [row] = await db.select({ c: sql<number>`count(*)` })
+      .from(settings);
+    return Number(row?.c || 0) === 0;
   }
 }
 
