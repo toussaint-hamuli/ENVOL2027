@@ -198,9 +198,6 @@ export const participants = pgTable(
     dedupeKey: text("dedupe_key").notNull().unique(),
     createdAt: createdAt(),
   },
-  (table) => [
-    uniqueIndex("participants_dedupe_key_unique").on(table.dedupeKey),
-  ]
 );
 
 export const ticketAccounts = pgTable(
@@ -211,9 +208,6 @@ export const ticketAccounts = pgTable(
     codeHash: text("code_hash").notNull(),
     createdAt: createdAt(),
   },
-  (table) => [
-    uniqueIndex("ticket_accounts_telephone_unique").on(table.telephone),
-  ]
 );
 
 export const registrations = pgTable(
