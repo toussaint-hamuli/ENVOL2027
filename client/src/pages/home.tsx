@@ -49,9 +49,9 @@ function HeroSlider() {
         </p>
         <p className="mt-2 text-lg font-semibold text-jaune" data-testid="text-devise">« {s?.devise ?? "nafsi juu nafsi"} »</p>
         <div className="mt-7 flex flex-col sm:flex-row gap-3">
-          <Link href="/activites" data-testid="link-programme"
+          <Link href="/a-propos" data-testid="link-programme"
             className="inline-flex items-center justify-center gap-2 rounded-full border border-white/40 bg-white/5 backdrop-blur px-6 h-12 font-semibold hover:bg-white/15">
-            Découvrir le programme <ArrowRight className="h-4 w-4" />
+            Découvrir JSV <ArrowRight className="h-4 w-4" />
           </Link>
           <ParticipateButton className="h-12 px-7" testId="button-participer-hero" />
           <a
@@ -149,6 +149,12 @@ function Publications() {
   return (
     <section aria-label="Publications" className="bg-slate-100 py-8 sm:py-12">
       <div className="mx-auto max-w-[680px] space-y-4 sm:px-4">
+          <h2 className="px-4 pt-2 text-2xl font-bold text-slate-900 sm:px-0">
+            Publications
+          </h2>
+          <h2 className="px-4 pt-2 text-2xl font-bold text-slate-900 sm:px-0">
+            Publications
+          </h2>
         {isLoading
           ? [0, 1].map((k) => (
               <Skeleton key={k} className="h-96 sm:rounded-xl" />
@@ -179,13 +185,16 @@ function Publications() {
                   <div className="flex justify-center bg-slate-50">
                     {pub.mediaType === "video" ? (
                       <video
-                        src={pub.mediaUrl}
-                        controls
-                        playsInline
-                        preload="metadata"
-                        className="block h-auto max-w-full"
-                        aria-label={pub.title || "Vidéo de la publication"}
-                      />
+                          src={pub.mediaUrl}
+                          autoPlay
+                          muted
+                          loop
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="block h-auto max-w-full"
+                          aria-label={pub.title || "Vidéo de la publication"}
+                        />
                     ) : (
                       <img
                         src={pub.mediaUrl}
