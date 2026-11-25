@@ -88,6 +88,13 @@ export const announcements = pgTable("announcements", {
   description: text("description").notNull().default(""),
   image: text("image").notNull().default(""),
   published: boolean("published").notNull().default(true),
+  activityId: integer("activity_id").references(() => activities.id, {
+    onDelete: "set null",
+  }),
+  registrationOpen: boolean("registration_open").notNull().default(false),
+  isPaid: boolean("is_paid").notNull().default(false),
+  price: text("price").notNull().default(""),
+  paymentInstructions: text("payment_instructions").notNull().default(""),
 });
 
 export const activities = pgTable("activities", {
@@ -314,11 +321,25 @@ export const insertAnnouncementSchema = createInsertSchema(announcements, {
   description: opt(1200),
   image: opt(300),
   published: z.boolean().default(true),
+  activityId: z.number().int().positive().nullable().optional(),
+  registrationOpen: z.boolean().default(false),
+  isPaid: z.boolean().default(false),
+  price: opt(40),
+  paymentInstructions: opt(600),
 }).omit({ id: true });
 
 export const insertActivitySchema = createInsertSchema(activities, {
   title: z.string().trim().min(3, "Titre trop court").max(140),
-  category: z.enum(["culte", "conference", "speciale"]),
+  category: z.enum([
+    "formation",
+    "culte",
+    "conference",
+    "banquet",
+    "sortie",
+    "evangelisation",
+    "autre",
+    "speciale",
+  ]),
   description: opt(2000),
   date: opt(20),
   lieu: opt(140),

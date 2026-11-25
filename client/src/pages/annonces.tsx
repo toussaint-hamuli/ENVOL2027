@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { MapPin, Search, CalendarX } from "lucide-react";
+import { MapPin, Search, CalendarX, Ticket } from "lucide-react";
+import { Link } from "wouter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHero } from "@/components/Layout";
 import { dateBadge, img } from "@/lib/site";
@@ -22,6 +23,18 @@ export function AnnouncementCard({ a }: { a: Announcement }) {
         <h3 className="text-lg font-bold text-nuit leading-snug">{a.title}</h3>
         {a.lieu && <p className="mt-2 flex items-start gap-1.5 text-sm text-muted-foreground"><MapPin className="h-4 w-4 mt-0.5 shrink-0 text-orange" />{a.lieu}</p>}
         <p className="mt-2 text-[15px] text-muted-foreground line-clamp-2">{a.description}</p>
+        {a.registrationOpen && a.activityId && (
+          <div className="mt-4">
+            <Link
+              href={`/participer-activite/${a.activityId}`}
+              className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-orange px-6 font-bold text-white transition hover:brightness-110"
+              data-testid={`button-participer-annonce-${a.id}`}
+            >
+              <Ticket className="h-5 w-5" />
+              {a.isPaid ? "Réserver ma place" : "Participer"}
+            </Link>
+          </div>
+        )}
       </div>
     </article>
   );

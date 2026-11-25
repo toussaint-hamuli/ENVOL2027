@@ -341,7 +341,20 @@ function PasswordChange() {
 }
 
 // ---------- Announcements ----------
-const emptyAnn = { title: "", date: new Date().toISOString().slice(0, 10), lieu: "", tag: "Formation", description: "", image: "", published: true };
+const emptyAnn = {
+  title: "",
+  date: new Date().toISOString().slice(0, 10),
+  lieu: "",
+  tag: "Formation",
+  description: "",
+  image: "",
+  published: true,
+  activityId: null,
+  registrationOpen: false,
+  isPaid: false,
+  price: "",
+  paymentInstructions: "",
+};
 function MediaPicker({
   value,
   mediaType,
@@ -572,6 +585,7 @@ function PublicationsAdmin() {
 
 function AnnouncementsAdmin() {
   const { data, isLoading } = useQuery<Announcement[]>({ queryKey: ["/api/admin/announcements"] });
+  const activities = useQuery<Activity[]>({ queryKey: ["/api/admin/activities"] });
   const [edit, setEdit] = useState<any>(null);
   const [del, setDel] = useState<Announcement | null>(null);
   const [q, setQ] = useState("");
@@ -616,6 +630,11 @@ function AnnouncementsAdmin() {
               <Field label="Date *"><Input type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} className="h-11 rounded-xl" data-testid="input-ann-date" /></Field>
               <Field label="Tag / catégorie" hint="Ex : Leadership, Formation, Louange"><Input value={edit.tag} onChange={(e) => setEdit({ ...edit, tag: e.target.value })} list="tags" className="h-11 rounded-xl" data-testid="input-ann-tag" />
                 <datalist id="tags">{["Leadership", "Formation", "Louange", "Évangélisation", "Retraite", "Conférence", "Inscriptions", "Social"].map((x) => <option key={x} value={x} />)}</datalist></Field>
+              <Field label="Activité liée" hint="Choisis l’activité pour laquelle les personnes pourront s’inscrire."><select value={edit.activityId ?? ""} onChange={(e) => setEdit({ ...edit, activityId: e.target.value ? Number(e.target.value) : null })} className="h-11 w-full rounded-xl border border-input bg-white px-3" data-testid="select-ann-activity"><option value="">Aucune activité</option>{(activities.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}</select></Field>
+              <label className="flex items-center gap-3"><Switch checked={!!edit.registrationOpen} onCheckedChange={(v) => setEdit({ ...edit, registrationOpen: v })} data-testid="switch-ann-registration" /><span className="text-sm font-semibold">Inscription ouverte</span></label>
+              <label className="flex items-center gap-3"><Switch checked={!!edit.isPaid} onCheckedChange={(v) => setEdit({ ...edit, isPaid: v })} data-testid="switch-ann-paid" /><span className="text-sm font-semibold">Activité payante</span></label>
+              {edit.isPaid && <Field label="Prix"><Input value={edit.price || ""} onChange={(e) => setEdit({ ...edit, price: e.target.value })} placeholder="Ex : 5 000 FC" className="h-11 rounded-xl" data-testid="input-ann-price" /></Field>}
+              {edit.isPaid && <Field label="Instructions de paiement" className="sm:col-span-2"><Textarea rows={2} value={edit.paymentInstructions || ""} onChange={(e) => setEdit({ ...edit, paymentInstructions: e.target.value })} placeholder="Airtel Money, M-Pesa, lieu de paiement…" className="rounded-xl" data-testid="input-ann-payment" /></Field>}
               <Field label="Lieu" className="sm:col-span-2"><Input value={edit.lieu} onChange={(e) => setEdit({ ...edit, lieu: e.target.value })} className="h-11 rounded-xl" data-testid="input-ann-lieu" /></Field>
               <Field label="Description courte" className="sm:col-span-2"><Textarea rows={3} value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} className="rounded-xl" data-testid="input-ann-description" /></Field>
               <div className="sm:col-span-2"><ImagePicker value={edit.image} onChange={(url) => setEdit({ ...edit, image: url })} testId="input-ann-image" /></div>
