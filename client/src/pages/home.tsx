@@ -1,5 +1,5 @@
 import PublicationSocial from "@/components/PublicationSocial";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CalendarDays, MapPin, Sparkles, Users, HandHeart } from "lucide-react";
@@ -181,17 +181,10 @@ function Publications() {
                 {pub.mediaUrl && (
                   <div className="flex justify-center bg-slate-50">
                     {pub.mediaType === "video" ? (
-                      <video
-                          src={pub.mediaUrl}
-                          autoPlay
-                          muted
-                          loop
-                          controls
-                          playsInline
-                          preload="metadata"
-                          className="block h-auto max-w-full"
-                          aria-label={pub.title || "Vidéo de la publication"}
-                        />
+                      <AutoPauseVideo
+  src={pub.mediaUrl}
+  ariaLabel={pub.title || "Vidéo de la publication"}
+/>
                     ) : (
                       <img
                         src={pub.mediaUrl}
@@ -275,5 +268,48 @@ export default function Home() {
       <LatestAnnouncements />
       <CtaParticipate />
     </>
+  );
+}
+
+function AutoPauseVideo({
+  src,
+  ariaLabel,
+}: {
+  src: string;
+  ariaLabel?: string;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) {
+          video.pause();
+        }
+      },
+      { threshold: 0.25 }
+    );
+
+    observer.observe(video);
+
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      autoPlay
+      muted
+      loop
+      controls
+      playsInline
+      preload="metadata"
+      className="block h-auto max-w-full"
+      aria-label={ariaLabel || "Vidéo de la publication"}
+    />
   );
 }
