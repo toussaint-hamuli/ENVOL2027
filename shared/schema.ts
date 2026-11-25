@@ -83,6 +83,7 @@ export const announcements = pgTable("announcements", {
   id: serial("id").primaryKey(),
   title: text("title").notNull(),
   date: text("date").notNull(),
+  endDate: text("end_date"),
   lieu: text("lieu").notNull().default(""),
   tag: text("tag").notNull().default("Général"),
   description: text("description").notNull().default(""),
@@ -107,6 +108,8 @@ export const activities = pgTable("activities", {
   image: text("image").notNull().default(""),
   fbPhotos: text("fb_photos").notNull().default(""),
   fbVideos: text("fb_videos").notNull().default(""),
+  instagramUrl: text("instagram_url").notNull().default(""),
+  tiktokUrl: text("tiktok_url").notNull().default(""),
   schedule: text("schedule").notNull().default(""),
   theme: text("theme").notNull().default(""),
   speakers: text("speakers").notNull().default(""),
@@ -225,8 +228,9 @@ export const registrations = pgTable(
       .notNull()
       .references(() => participants.id, { onDelete: "cascade" }),
     activityId: integer("activity_id")
-      .notNull()
       .references(() => activities.id, { onDelete: "cascade" }),
+    announcementId: integer("announcement_id")
+      .references(() => announcements.id, { onDelete: "cascade" }),
     ticketCode: text("ticket_code").notNull().unique(),
     qrToken: text("qr_token").notNull().unique(),
     status: text("status").notNull().default("valid"),
@@ -236,6 +240,10 @@ export const registrations = pgTable(
     uniqueIndex("registrations_participant_activity_unique").on(
       table.participantId,
       table.activityId
+    ),
+    uniqueIndex("registrations_participant_announcement_unique").on(
+      table.participantId,
+      table.announcementId
     ),
   ]
 );
@@ -251,9 +259,10 @@ export const attendance = pgTable(
     deviceId: text("device_id").notNull(),
     syncId: text("sync_id").notNull().unique(),
     source: text("source").notNull().default("online"),
+    dayNumber: integer("day_number").notNull().default(1),
   },
   (table) => [
-    uniqueIndex("attendance_registration_unique").on(table.registrationId),
+    uniqueIndex("attendance_registration_day_unique").on(table.registrationId, table.dayNumber),
   ]
 );
 
@@ -316,6 +325,7 @@ export type InsertPublication = z.infer<typeof insertPublicationSchema>;
 export const insertAnnouncementSchema = createInsertSchema(announcements, {
   title: z.string().trim().min(3, "Titre trop court").max(140),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date invalide"),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date de fin invalide").nullable().optional(),
   lieu: opt(140),
   tag: z.string().max(40).default("Général"),
   description: opt(1200),

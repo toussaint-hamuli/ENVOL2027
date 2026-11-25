@@ -152,9 +152,6 @@ function Publications() {
           <h2 className="px-4 pt-2 text-2xl font-bold text-slate-900 sm:px-0">
             Publications
           </h2>
-          <h2 className="px-4 pt-2 text-2xl font-bold text-slate-900 sm:px-0">
-            Publications
-          </h2>
         {isLoading
           ? [0, 1].map((k) => (
               <Skeleton key={k} className="h-96 sm:rounded-xl" />

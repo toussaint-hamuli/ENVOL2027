@@ -1077,17 +1077,57 @@ app.get("/api/public/site", async (req, res) => {
       return res.status(400).json(zErr(parsed.error));
     }
 
-    const activityId = Number(req.body?.activityId);
+    const activityId = req.body?.activityId ? Number(req.body.activityId) : null;
+    const announcementId = req.body?.announcementId ? Number(req.body.announcementId) : null;
 
-    if (!Number.isInteger(activityId) || activityId <= 0) {
+    if ((!activityId && !announcementId) || (activityId && announcementId)) {
       return res.status(400).json({
-        message: "Activité invalide.",
+        message: "Choisis une seule inscription : annonce ou activité.",
+      });
+    }
+
+    if (announcementId) {
+      const announcement = (await storage.listAnnouncements(true)).find(
+        (a: any) => a.id === announcementId
+      );
+
+      if (!announcement) {
+        return res.status(404).json({
+          message: "Annonce introuvable.",
+        });
+      }
+
+      if (!announcement.registrationOpen) {
+        return res.status(400).json({
+          message: "Les inscriptions ne sont pas encore ouvertes.",
+        });
+      }
+
+      const { participant } = await storage.createParticipant(parsed.data);
+      const { registration } = await storage.createRegistration(
+        participant.id,
+        { announcementId }
+      );
+
+      return res.status(201).json({
+        ok: true,
+        ticketCode: registration.ticketCode,
+        participant: {
+          nom: participant.nom,
+          postnom: participant.postnom,
+          prenom: participant.prenom,
+        },
+        announcement: {
+          title: announcement.title,
+          date: announcement.date,
+          lieu: announcement.lieu,
+        },
       });
     }
 
     const activity = (await storage.listActivities(true)).find(
-        (a: any) => a.id === activityId
-      );
+      (a: any) => a.id === activityId
+    );
 
     if (!activity) {
       return res.status(404).json({
@@ -1095,13 +1135,13 @@ app.get("/api/public/site", async (req, res) => {
       });
     }
 
-        const { participant } = await storage.createParticipant(parsed.data);
+    const { participant } = await storage.createParticipant(parsed.data);
     const { registration } = await storage.createRegistration(
       participant.id,
-      activityId
+      { activityId: activityId as number }
     );
 
-    res.status(201).json({
+    return res.status(201).json({
       ok: true,
       ticketCode: registration.ticketCode,
       participant: {
@@ -1184,11 +1224,11 @@ app.get("/api/public/site", async (req, res) => {
     const tickets = (await storage.listTicketsByPhone(session.telephone)).map((ticket: any) => ({
       ticketCode: ticket.ticketCode,
       status: ticket.status,
-      activity: {
-        title: ticket.activityTitle,
-        date: ticket.activityDate,
-        lieu: ticket.activityLieu,
-        theme: ticket.activityTheme,
+      event: {
+        title: ticket.eventTitle,
+        date: ticket.eventDate,
+        lieu: ticket.eventLieu,
+        theme: ticket.eventTheme,
       },
     }));
 
@@ -1251,34 +1291,49 @@ app.get("/api/public/site", async (req, res) => {
 
   // Scan d'un billet par un appareil
 
+  // Liste des événements disponibles pour le scan.
+  app.get("/api/worker/scan/events", requireWorker, async (_req, res) => {
+    const announcements = (await storage.listAnnouncements(true)).filter((a: any) => a.registrationOpen);
+    const activities = await storage.listActivities(true);
+
+    res.json({
+      announcements: announcements.map((a: any) => ({ id: a.id, title: a.title, date: a.date, lieu: a.lieu })),
+      activities: activities.map((a: any) => ({ id: a.id, title: a.title, date: a.date, lieu: a.lieu })),
+    });
+  });
+
   // Aperçu du billet : aucune présence n'est enregistrée.
   app.get("/api/worker/scan/preview", requireWorker, async (req, res) => {
     const value = String(req.query.value || "").trim();
+    const eventType = String(req.query.eventType || "").trim();
+    const eventId = Number(req.query.eventId);
 
     if (!value || value.length > 512) {
-      return res.status(400).json({
-        message: "Code de billet ou QR invalide.",
-      });
+      return res.status(400).json({ message: "Code de billet ou QR invalide." });
+    }
+
+    if ((eventType !== "announcement" && eventType !== "activity") || !Number.isSafeInteger(eventId) || eventId <= 0) {
+      return res.status(400).json({ message: "Choisis d’abord l’annonce ou l’activité pour laquelle tu scannes." });
     }
 
     const ticket = await storage.getScannerTicket(value);
 
     if (!ticket) {
-      return res.status(404).json({
-        result: "unknown",
-        message: "Billet introuvable.",
-      });
+      return res.status(404).json({ result: "unknown", message: "Billet introuvable." });
+    }
+
+    const ok = eventType === "announcement" ? Number(ticket.announcementId) === eventId : Number(ticket.activityId) === eventId;
+
+    if (!ok) {
+      return res.status(409).json({ result: "wrong_event", message: "Ce billet ne correspond pas à l’événement sélectionné.", ticket: { ...ticket, qrToken: undefined } });
     }
 
     const { qrToken, ...details } = ticket;
 
-    return res.json({
-      result: ticket.status === "valid" ? "valid" : "cancelled",
-      ticket: details,
-    });
+    return res.json({ result: ticket.status === "valid" ? "valid" : "cancelled", ticket: details });
   });
 
-  // Enregistrement uniquement après confirmation de l'ouvrier.
+    // Enregistrement uniquement après confirmation de l'ouvrier.
   app.post("/api/worker/scan/confirm", requireWorker, async (req, res) => {
     try {
       const value = String(req.body?.ticketCode || "").trim();
@@ -1298,6 +1353,13 @@ app.get("/api/public/site", async (req, res) => {
         });
       }
 
+      const eventType = String(req.body?.eventType || "").trim();
+      const eventId = Number(req.body?.eventId);
+
+      if ((eventType !== "announcement" && eventType !== "activity") || !Number.isSafeInteger(eventId) || eventId <= 0) {
+        return res.status(400).json({ result: "wrong_event", message: "Choisis d’abord l’annonce ou l’activité pour laquelle tu scannes." });
+      }
+
       const ticket = await storage.getScannerTicket(value);
 
       if (!ticket) {
@@ -1305,6 +1367,12 @@ app.get("/api/public/site", async (req, res) => {
           result: "unknown",
           message: "Billet introuvable.",
         });
+      }
+
+      const ok = eventType === "announcement" ? Number(ticket.announcementId) === eventId : Number(ticket.activityId) === eventId;
+
+      if (!ok) {
+        return res.status(409).json({ result: "wrong_event", message: "Ce billet ne correspond pas à l’événement sélectionné." });
       }
 
       if (ticket.status !== "valid") {
@@ -1447,6 +1515,7 @@ app.get("/api/public/site", async (req, res) => {
         ws.columns = [
           { width: 7 },
           { width: 18 },
+          { width: 10 },
           { width: 22 },
           { width: 22 },
           { width: 22 },
@@ -1472,7 +1541,7 @@ app.get("/api/public/site", async (req, res) => {
 
         headings.forEach((text, index) => {
           const rowNumber = index + 1;
-          ws.mergeCells(rowNumber, 1, rowNumber, 10);
+          ws.mergeCells(rowNumber, 1, rowNumber, 11);
           const cell = ws.getCell(rowNumber, 1);
           cell.value = text;
           cell.font = {
@@ -1491,7 +1560,7 @@ app.get("/api/public/site", async (req, res) => {
 
         ws.addRow([]);
         const header = ws.addRow([
-          "N°", "Code du billet", "Nom", "Postnom", "Prénom",
+          "N°", "Code du billet", "Jour", "Nom", "Postnom", "Prénom",
           "Téléphone", "Quartier", "Église",
           "Date / heure du scan — CAT", "Scanné par",
         ]);
@@ -1516,6 +1585,7 @@ app.get("/api/public/site", async (req, res) => {
           const line = ws.addRow([
             index + 1,
             String(r.ticketCode || ""),
+            "Jour " + Number(r.dayNumber || 1),
             String(r.nom || ""),
             String(r.postnom || ""),
             String(r.prenom || ""),
@@ -1542,7 +1612,7 @@ app.get("/api/public/site", async (req, res) => {
         ws.views = [{ state: "frozen", ySplit: 10 }];
         ws.autoFilter = {
           from: { row: 10, column: 1 },
-          to: { row: Math.max(10, ws.rowCount), column: 10 },
+          to: { row: Math.max(10, ws.rowCount), column: 11 },
         };
         ws.pageSetup = {
           orientation: "landscape",

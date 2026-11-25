@@ -350,6 +350,7 @@ const emptyAnn = {
   image: "",
   published: true,
   activityId: null,
+  endDate: "",
   registrationOpen: false,
   isPaid: false,
   price: "",
@@ -592,7 +593,7 @@ function AnnouncementsAdmin() {
   const t = useErrToast();
   const inv = () => { ["/api/admin/announcements", "/api/public/announcements", "/api/admin/stats"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] })); };
   const save = useMutation({
-    mutationFn: (a: any) => { const { id, ...body } = a; return id ? apiRequest("PATCH", `/api/admin/announcements/${id}`, body) : apiRequest("POST", "/api/admin/announcements", body); },
+    mutationFn: (a: any) => { const { id, ...body } = a; body.endDate = body.endDate || null; return id ? apiRequest("PATCH", `/api/admin/announcements/${id}`, body) : apiRequest("POST", "/api/admin/announcements", body); },
     onSuccess: () => { inv(); setEdit(null); t.ok("Annonce enregistrée"); }, onError: t.err,
   });
   const toggle = useMutation({ mutationFn: (a: Announcement) => apiRequest("PATCH", `/api/admin/announcements/${a.id}`, { published: !a.published }), onSuccess: inv, onError: t.err });
@@ -627,10 +628,10 @@ function AnnouncementsAdmin() {
           {edit && (
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Titre *" className="sm:col-span-2"><Input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} className="h-11 rounded-xl" data-testid="input-ann-title" /></Field>
-              <Field label="Date *"><Input type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} className="h-11 rounded-xl" data-testid="input-ann-date" /></Field>
+              <Field label="Date de début *"><Input type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} className="h-11 rounded-xl" data-testid="input-ann-date" /></Field>
+              <Field label="Date de fin (multi-jours)" hint="Laisse vide pour une activité d’un seul jour."><Input type="date" value={edit.endDate || ""} onChange={(e) => setEdit({ ...edit, endDate: e.target.value })} className="h-11 rounded-xl" data-testid="input-ann-end-date" /></Field>
               <Field label="Tag / catégorie" hint="Ex : Leadership, Formation, Louange"><Input value={edit.tag} onChange={(e) => setEdit({ ...edit, tag: e.target.value })} list="tags" className="h-11 rounded-xl" data-testid="input-ann-tag" />
                 <datalist id="tags">{["Leadership", "Formation", "Louange", "Évangélisation", "Retraite", "Conférence", "Inscriptions", "Social"].map((x) => <option key={x} value={x} />)}</datalist></Field>
-              <Field label="Activité liée" hint="Choisis l’activité pour laquelle les personnes pourront s’inscrire."><select value={edit.activityId ?? ""} onChange={(e) => setEdit({ ...edit, activityId: e.target.value ? Number(e.target.value) : null })} className="h-11 w-full rounded-xl border border-input bg-white px-3" data-testid="select-ann-activity"><option value="">Aucune activité</option>{(activities.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}</select></Field>
               <label className="flex items-center gap-3"><Switch checked={!!edit.registrationOpen} onCheckedChange={(v) => setEdit({ ...edit, registrationOpen: v })} data-testid="switch-ann-registration" /><span className="text-sm font-semibold">Inscription ouverte</span></label>
               <label className="flex items-center gap-3"><Switch checked={!!edit.isPaid} onCheckedChange={(v) => setEdit({ ...edit, isPaid: v })} data-testid="switch-ann-paid" /><span className="text-sm font-semibold">Activité payante</span></label>
               {edit.isPaid && <Field label="Prix"><Input value={edit.price || ""} onChange={(e) => setEdit({ ...edit, price: e.target.value })} placeholder="Ex : 5 000 FC" className="h-11 rounded-xl" data-testid="input-ann-price" /></Field>}
@@ -650,7 +651,21 @@ function AnnouncementsAdmin() {
 }
 
 // ---------- Activities ----------
-const emptyAct = { title: "", category: "speciale", description: "", date: "", lieu: "", image: "", fbPhotos: "", fbVideos: "", schedule: "", theme: "", speakers: "", programUrl: "", gallery: "[]", upcoming: false, published: true };
+const emptyAct = {
+  title: "",
+  category: "speciale",
+  description: "",
+  date: "",
+  lieu: "",
+  image: "",
+  fbPhotos: "",
+  fbVideos: "",
+  instagramUrl: "",
+  tiktokUrl: "",
+  gallery: "[]",
+  published: true,
+};
+
 function ActivitiesAdmin() {
   const { data, isLoading } = useQuery<Activity[]>({ queryKey: ["/api/admin/activities"] });
   const [edit, setEdit] = useState<any>(null);
@@ -659,76 +674,124 @@ function ActivitiesAdmin() {
   const t = useErrToast();
   const inv = () => { ["/api/admin/activities", "/api/public/activities", "/api/admin/stats"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] })); };
   const save = useMutation({
-    mutationFn: (a: any) => { const { id, ...body } = a; return id ? apiRequest("PATCH", `/api/admin/activities/${id}`, body) : apiRequest("POST", "/api/admin/activities", body); },
-    onSuccess: () => { inv(); setEdit(null); t.ok("Activité enregistrée"); }, onError: t.err,
+    mutationFn: (a: any) => { const { id, ...body } = a; return id ? apiRequest("PATCH", `/api/admin/activities/${id}`, body) : apiRequest("POST", `/api/admin/activities`, body); },
+    onSuccess: () => { inv(); setEdit(null); t.ok("Album d’activité enregistré"); }, onError: t.err,
   });
   const toggle = useMutation({ mutationFn: (a: Activity) => apiRequest("PATCH", `/api/admin/activities/${a.id}`, { published: !a.published }), onSuccess: inv, onError: t.err });
   const rm = useMutation({ mutationFn: (id: number) => apiRequest("DELETE", `/api/admin/activities/${id}`), onSuccess: () => { inv(); t.ok("Activité supprimée"); }, onError: t.err });
   const list = (data ?? []).filter((a) => !cat || a.category === cat);
   const gallery: string[] = edit ? (() => { try { return JSON.parse(edit.gallery || "[]"); } catch { return []; } })() : [];
+  const slots = Math.max(10, gallery.length + 3);
+
+  const setGallery = (index: number, url: string) => {
+    const next = [...gallery];
+    next[index] = url;
+    setEdit({ ...edit, gallery: JSON.stringify(next.filter(Boolean)) });
+  };
+
   return (
-    <Panel title="Activités" desc="Culte hebdomadaire, conférences et activités spéciales, avec liens Facebook / YouTube" actions={<>
-      <select value={cat} onChange={(e) => setCat(e.target.value)} className="h-10 rounded-xl border border-border bg-white px-3 text-sm" data-testid="select-admin-cat"><option value="">Toutes catégories</option>{Object.entries(ACT_CATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-      <button className={btnPrimary} onClick={() => setEdit({ ...emptyAct })} data-testid="button-new-activite"><Plus className="h-4 w-4" />Nouvelle activité</button></>}>
+    <Panel title="Activités" desc="Albums des activités passées : photos d’aperçu et liens vers les publications Facebook, Instagram, TikTok et YouTube." actions={<>
+      <select value={cat} onChange={(e) => setCat(e.target.value)} className="h-10 rounded-xl border border-border bg-white px-3 text-sm" data-testid="select-admin-cat">
+        <option value="">Toutes catégories</option>
+        {Object.entries(ACT_CATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      </select>
+      <button className={btnPrimary} onClick={() => setEdit({ ...emptyAct })} data-testid="button-new-activite"><Plus className="h-4 w-4" />Nouvel album</button>
+    </>}>
       {isLoading ? <Skeleton className="h-40" /> : (
         <ul className="divide-y divide-border">
-          {list.map((a) => (
-            <li key={a.id} className="flex flex-wrap sm:flex-nowrap items-center gap-3 py-3" data-testid={`row-activite-${a.id}`}>
-              <div className="h-14 w-20 shrink-0 overflow-hidden rounded-lg bg-muted">{a.image && <img src={img(a.image)} alt="" className="h-full w-full object-cover" />}</div>
-              <div className="min-w-0 flex-1 basis-[calc(100%-92px)] sm:basis-auto">
-                <p className="font-semibold text-nuit sm:truncate">{a.title} {a.upcoming && <span className="ml-1 rounded-full bg-orange px-2 py-0.5 text-[10px] font-bold text-white align-middle">À VENIR</span>}</p>
-                <p className="text-xs text-muted-foreground">{ACT_CATS[a.category as keyof typeof ACT_CATS]} · {a.date ? longDate(a.date) : a.schedule} {a.fbPhotos && "· Facebook ✓"}</p>
-              </div>
-              <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${a.published ? "bg-[#E8F7EE] text-[#14532D]" : "bg-muted text-muted-foreground"}`}>{a.published ? "Publiée" : "Brouillon"}</span>
-              <div className="flex gap-1.5">
-                <button className={iconBtn} aria-label={a.published ? "Dépublier" : "Publier"} onClick={() => toggle.mutate(a)}>{a.published ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
-                <button className={iconBtn} aria-label="Modifier" onClick={() => setEdit({ ...a })} data-testid={`button-edit-activite-${a.id}`}><Pencil className="h-4 w-4" /></button>
-                <button className={iconBtn} aria-label="Supprimer" onClick={() => setDel(a)} data-testid={`button-delete-activite-${a.id}`}><Trash2 className="h-4 w-4 text-destructive" /></button>
-              </div>
-            </li>
-          ))}
+          {list.map((a) => {
+            let photos: string[] = [];
+            try { photos = JSON.parse(a.gallery || "[]"); } catch {}
+            return (
+              <li key={a.id} className="flex flex-wrap sm:flex-nowrap items-center gap-3 py-3" data-testid={`row-activite-${a.id}`}>
+                <div className="h-14 w-20 shrink-0 overflow-hidden rounded-lg bg-muted">
+                  {a.image && <img src={img(a.image)} alt="" className="h-full w-full object-cover" />}
+                </div>
+                <div className="min-w-0 flex-1 basis-[calc(100%-92px)] sm:basis-auto">
+                  <p className="font-semibold text-nuit sm:truncate">{a.title}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {ACT_CATS[a.category as keyof typeof ACT_CATS]} · {a.date ? longDate(a.date) : "Date non renseignée"} · {photos.length} photo{photos.length > 1 ? "s" : ""}
+                  </p>
+                </div>
+                <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${a.published ? "bg-[#E8F7EE] text-[#14532D]" : "bg-muted text-muted-foreground"}`}>{a.published ? "Publiée" : "Brouillon"}</span>
+                <div className="flex gap-1.5">
+                  <button className={iconBtn} aria-label={a.published ? "Dépublier" : "Publier"} onClick={() => toggle.mutate(a)}>{a.published ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
+                  <button className={iconBtn} aria-label="Modifier" onClick={() => setEdit({ ...a })} data-testid={`button-edit-activite-${a.id}`}><Pencil className="h-4 w-4" /></button>
+                  <button className={iconBtn} aria-label="Supprimer" onClick={() => setDel(a)} data-testid={`button-delete-activite-${a.id}`}><Trash2 className="h-4 w-4 text-destructive" /></button>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
+
       <Dialog open={!!edit} onOpenChange={(o) => !o && setEdit(null)}>
-        <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl">
-          <DialogHeader><DialogTitle>{edit?.id ? "Modifier l'activité" : "Nouvelle activité"}</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>{edit?.id ? "Modifier l’album d’activité" : "Nouvel album d’activité"}</DialogTitle>
+          </DialogHeader>
           {edit && (
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Titre *" className="sm:col-span-2"><Input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} className="h-11 rounded-xl" data-testid="input-act-title" /></Field>
-              <Field label="Catégorie *"><select value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })} className="h-11 w-full rounded-xl border border-input bg-white px-3" data-testid="select-act-category">{Object.entries(ACT_CATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-              <Field label="Date"><Input type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} className="h-11 rounded-xl" data-testid="input-act-date" /></Field>
-              <Field label="Lieu" className="sm:col-span-2"><Input value={edit.lieu} onChange={(e) => setEdit({ ...edit, lieu: e.target.value })} className="h-11 rounded-xl" /></Field>
-              <Field label="Description" className="sm:col-span-2"><Textarea rows={3} value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} className="rounded-xl" data-testid="input-act-description" /></Field>
-              {edit.category === "culte" && <Field label="Jour / heure" className="sm:col-span-2"><Input value={edit.schedule} onChange={(e) => setEdit({ ...edit, schedule: e.target.value })} placeholder="Chaque samedi · 14h00" className="h-11 rounded-xl" /></Field>}
-              {edit.category === "conference" && <>
-                <Field label="Thème"><Input value={edit.theme} onChange={(e) => setEdit({ ...edit, theme: e.target.value })} className="h-11 rounded-xl" /></Field>
-                <Field label="Orateurs"><Input value={edit.speakers} onChange={(e) => setEdit({ ...edit, speakers: e.target.value })} className="h-11 rounded-xl" /></Field>
-                <Field label="Lien programme PDF (optionnel)" className="sm:col-span-2" hint="Lien Google Drive, Dropbox…"><Input value={edit.programUrl} onChange={(e) => setEdit({ ...edit, programUrl: e.target.value })} placeholder="https://" className="h-11 rounded-xl" /></Field>
-                <label className="flex items-center gap-3 sm:col-span-2"><Switch checked={edit.upcoming} onCheckedChange={(v) => setEdit({ ...edit, upcoming: v })} /><span className="text-sm font-semibold">Édition à venir (mise en avant)</span></label>
-              </>}
-              <Field label="Lien Facebook Photos"><Input value={edit.fbPhotos} onChange={(e) => setEdit({ ...edit, fbPhotos: e.target.value })} placeholder="https://facebook.com/…" className="h-11 rounded-xl" data-testid="input-act-fb" /></Field>
-              <Field label="Lien Facebook Vidéos / YouTube"><Input value={edit.fbVideos} onChange={(e) => setEdit({ ...edit, fbVideos: e.target.value })} placeholder="https://youtube.com/…" className="h-11 rounded-xl" data-testid="input-act-video" /></Field>
-              <div className="sm:col-span-2"><ImagePicker label="Image de couverture" value={edit.image} onChange={(url) => setEdit({ ...edit, image: url })} testId="input-act-image" /></div>
-              {edit.category === "culte" && (
-                <div className="sm:col-span-2">
-                  <span className="text-sm font-semibold text-nuit">3 photos d'aperçu</span>
-                  <div className="mt-2 grid grid-cols-3 gap-2">
-                    {[0, 1, 2].map((k) => (
-                      <GallerySlot key={k} url={gallery[k] || ""} onUrl={(u) => { const g = [...gallery]; g[k] = u; setEdit({ ...edit, gallery: JSON.stringify(g.filter(Boolean)) }); }} />
-                    ))}
-                  </div>
+              <Field label="Nom de l’activité *" className="sm:col-span-2">
+                <Input value={edit.title} onChange={(e) => setEdit({ ...edit, title: e.target.value })} className="h-11 rounded-xl" data-testid="input-act-title" />
+              </Field>
+              <Field label="Catégorie *">
+                <select value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })} className="h-11 w-full rounded-xl border border-input bg-white px-3" data-testid="select-act-category">
+                  {Object.entries(ACT_CATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </Field>
+              <Field label="Date de l’activité">
+                <Input type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} className="h-11 rounded-xl" data-testid="input-act-date" />
+              </Field>
+              <Field label="Lieu" className="sm:col-span-2">
+                <Input value={edit.lieu} onChange={(e) => setEdit({ ...edit, lieu: e.target.value })} className="h-11 rounded-xl" />
+              </Field>
+              <Field label="Description de l’activité" className="sm:col-span-2">
+                <Textarea rows={3} value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} className="rounded-xl" data-testid="input-act-description" />
+              </Field>
+              <div className="sm:col-span-2">
+                <ImagePicker label="Image de couverture" value={edit.image} onChange={(url) => setEdit({ ...edit, image: url })} testId="input-act-image" />
+              </div>
+              <div className="sm:col-span-2">
+                <span className="text-sm font-semibold text-nuit">Photos d’aperçu</span>
+                <p className="mt-1 text-sm text-muted-foreground">Ajoute au moins 10 photos de l’activité passée. Tu peux en ajouter davantage.</p>
+                <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+                  {Array.from({ length: slots }).map((_, k) => (
+                    <GallerySlot key={k} url={gallery[k] || ""} onUrl={(url) => setGallery(k, url)} />
+                  ))}
                 </div>
-              )}
-              <label className="flex items-center gap-3 sm:col-span-2"><Switch checked={edit.published} onCheckedChange={(v) => setEdit({ ...edit, published: v })} /><span className="text-sm font-semibold">{edit.published ? "Publiée" : "Brouillon"}</span></label>
+              </div>
+              <Field label="Lien de la publication Facebook">
+                <Input value={edit.fbPhotos} onChange={(e) => setEdit({ ...edit, fbPhotos: e.target.value })} placeholder="https://facebook.com/…" className="h-11 rounded-xl" data-testid="input-act-fb" />
+              </Field>
+              <Field label="Lien de la publication Instagram">
+                <Input value={edit.instagramUrl} onChange={(e) => setEdit({ ...edit, instagramUrl: e.target.value })} placeholder="https://instagram.com/…" className="h-11 rounded-xl" data-testid="input-act-instagram" />
+              </Field>
+              <Field label="Lien de la publication TikTok">
+                <Input value={edit.tiktokUrl} onChange={(e) => setEdit({ ...edit, tiktokUrl: e.target.value })} placeholder="https://tiktok.com/…" className="h-11 rounded-xl" data-testid="input-act-tiktok" />
+              </Field>
+              <Field label="Lien de la publication YouTube">
+                <Input value={edit.fbVideos} onChange={(e) => setEdit({ ...edit, fbVideos: e.target.value })} placeholder="https://youtube.com/…" className="h-11 rounded-xl" data-testid="input-act-video" />
+              </Field>
+              <label className="flex items-center gap-3 sm:col-span-2">
+                <Switch checked={edit.published} onCheckedChange={(v) => setEdit({ ...edit, published: v })} />
+                <span className="text-sm font-semibold">{edit.published ? "Album publié" : "Brouillon (non visible sur le site)"}</span>
+              </label>
             </div>
           )}
-          <DialogFooter className="gap-2"><button className={btnGhost} onClick={() => setEdit(null)}>Annuler</button><button className={btnPrimary} disabled={save.isPending} onClick={() => save.mutate(edit)} data-testid="button-save-activite">{save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Enregistrer</button></DialogFooter>
+          <DialogFooter className="gap-2">
+            <button className={btnGhost} onClick={() => setEdit(null)}>Annuler</button>
+            <button className={btnPrimary} disabled={save.isPending} onClick={() => save.mutate(edit)} data-testid="button-save-activite">
+              {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Enregistrer
+            </button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
       <ConfirmDelete open={!!del} onOpenChange={(o) => !o && setDel(null)} what={`« ${del?.title} »`} onConfirm={() => { del && rm.mutate(del.id); setDel(null); }} />
     </Panel>
   );
 }
+
 function GallerySlot({ url, onUrl }: { url: string; onUrl: (u: string) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const { busy, pick } = useUploader(onUrl, 1000, 1000);

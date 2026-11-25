@@ -13,6 +13,7 @@ import SuggestionsPage from "@/pages/suggestions";
 import AProposPage from "@/pages/apropos";
 import ParticiperPage from "@/pages/participer";
 import ParticiperActivitePage from "@/pages/participer-activite";
+import ParticiperAnnoncePage from "@/pages/participer-annonce";
 import MesBilletsPage from "@/pages/mes-billets";
 import OuvrierPage from "@/pages/ouvrier";
 import AdminLoginPage from "@/pages/admin-login";
@@ -33,6 +34,7 @@ function PublicRoutes() {
         <Route path="/a-propos" component={AProposPage} />
         <Route path="/participer" component={ParticiperPage} />
         <Route path="/participer-activite/:id" component={ParticiperActivitePage} />
+        <Route path="/participer-annonce/:id" component={ParticiperAnnoncePage} />
         <Route path="/mes-billets" component={MesBilletsPage} />
         <Route path="/ouvrier" component={OuvrierPage} />
         <Route path="/scan" component={ScanPage} />

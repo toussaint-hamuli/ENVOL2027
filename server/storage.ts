@@ -729,16 +729,24 @@ return db.select().from(participants)
 
   async createRegistration(
     participantId: number,
-    activityId: number
+    target: { activityId?: number; announcementId?: number }
   ): Promise<{
     registration: Registration;
     created: boolean;
   }> {
+    const activityId = target.activityId ?? null;
+    const announcementId = target.announcementId ?? null;
+
+    if (!activityId && !announcementId) {
+      throw new Error("Une inscription doit être liée à une annonce ou une activité.");
+    }
+
+    const conditions = [eq(registrations.participantId, participantId)];
+    if (activityId) conditions.push(eq(registrations.activityId, activityId));
+    if (announcementId) conditions.push(eq(registrations.announcementId, announcementId));
+
     const [existing] = await db.select().from(registrations)
-      .where(and(
-        eq(registrations.participantId, participantId),
-        eq(registrations.activityId, activityId)
-      ));
+      .where(and(...conditions));
 
     if (existing) {
       return { registration: existing, created: false };
@@ -748,6 +756,7 @@ return db.select().from(participants)
       .values({
         participantId,
         activityId,
+        announcementId,
         ticketCode: `ENV-${crypto.randomBytes(4).toString("hex").toUpperCase()}`,
         qrToken: crypto.randomBytes(16).toString("hex"),
         status: "valid",
@@ -795,6 +804,7 @@ return db.select().from(participants)
         a.date AS "activityDate",
         a.lieu AS "activityLieu",
         at.scanned_at AS "scannedAt",
+        at.day_number AS "dayNumber",
         at.device_id AS "deviceId",
         COALESCE(w.nom, 'Non renseigné') AS "scannedBy"
       FROM attendance at
@@ -815,13 +825,14 @@ return db.select().from(participants)
       SELECT
         r.ticket_code AS "ticketCode",
         r.status,
-        a.title AS "activityTitle",
-        a.date AS "activityDate",
-        a.lieu AS "activityLieu",
-        a.theme AS "activityTheme"
+        COALESCE(a.title, an.title) AS "eventTitle",
+        COALESCE(a.date::text, an.date::text) AS "eventDate",
+        COALESCE(a.lieu, an.lieu) AS "eventLieu",
+        COALESCE(a.theme, an.tag) AS "eventTheme"
       FROM participants p
       JOIN registrations r ON r.participant_id = p.id
-      JOIN activities a ON a.id = r.activity_id
+      LEFT JOIN activities a ON a.id = r.activity_id
+      LEFT JOIN announcements an ON an.id = r.announcement_id
       WHERE REPLACE(REPLACE(REPLACE(REPLACE(
         p.telephone, '+', ''), ' ', ''), '-', ''), '(', '') = ${normalized}
       ORDER BY r.created_at DESC
@@ -846,10 +857,15 @@ return db.select().from(participants)
         a.id AS "activityId",
         a.title AS "activityTitle",
         a.date AS "activityDate",
-        a.lieu AS "activityLieu"
+        a.lieu AS "activityLieu",
+        an.id AS "announcementId",
+        COALESCE(a.title, an.title) AS "eventTitle",
+        COALESCE(a.date::text, an.date::text) AS "eventDate",
+        COALESCE(a.lieu, an.lieu) AS "eventLieu"
       FROM registrations r
       INNER JOIN participants p ON p.id = r.participant_id
-      INNER JOIN activities a ON a.id = r.activity_id
+      LEFT JOIN activities a ON a.id = r.activity_id
+      LEFT JOIN announcements an ON an.id = r.announcement_id
       WHERE r.ticket_code = ${ticketCode}
       LIMIT 1
     `);
@@ -874,10 +890,17 @@ return db.select().from(participants)
         a.id AS "activityId",
         a.title AS "activityTitle",
         a.date AS "activityDate",
-        a.lieu AS "activityLieu"
+        a.lieu AS "activityLieu",
+        an.id AS "announcementId",
+        an.date AS "announcementStartDate",
+        an.end_date AS "announcementEndDate",
+        COALESCE(a.title, an.title) AS "eventTitle",
+        COALESCE(a.date::text, an.date::text) AS "eventDate",
+        COALESCE(a.lieu, an.lieu) AS "eventLieu"
       FROM registrations r
       INNER JOIN participants p ON p.id = r.participant_id
-      INNER JOIN activities a ON a.id = r.activity_id
+      LEFT JOIN activities a ON a.id = r.activity_id
+      LEFT JOIN announcements an ON an.id = r.announcement_id
       WHERE r.ticket_code = ${value} OR r.qr_token = ${value}
       LIMIT 1
     `);
@@ -908,6 +931,22 @@ return db.select().from(participants)
       result = "cancelled";
     } else {
       registrationId = Number(ticket.registrationId);
+      const scanDate = new Date(scannedAt).toLocaleDateString("en-CA", {
+        timeZone: "Africa/Lubumbashi",
+      });
+      const startDate = ticket.announcementStartDate
+        ? new Date(`${ticket.announcementStartDate}T00:00:00Z`)
+        : null;
+      const endDate = ticket.announcementEndDate
+        ? new Date(`${ticket.announcementEndDate}T00:00:00Z`)
+        : null;
+      const scanTime = new Date(`${scanDate}T00:00:00Z`);
+
+      let dayNumber = 1;
+      if (startDate && endDate && scanTime >= startDate && scanTime <= endDate) {
+        dayNumber = Math.floor((scanTime.getTime() - startDate.getTime()) / 86400000) + 1;
+      }
+
       const inserted = await db.insert(attendance)
         .values({
           registrationId,
@@ -915,6 +954,7 @@ return db.select().from(participants)
           deviceId: input.deviceId,
           syncId: input.syncId,
           source,
+          dayNumber,
         })
         .onConflictDoNothing()
         .returning();

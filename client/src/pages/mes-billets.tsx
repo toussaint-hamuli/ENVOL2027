@@ -10,7 +10,7 @@ import { WA_REGEX } from "@shared/constants";
 type MyTicket = {
   ticketCode: string;
   status: string;
-  activity: {
+  event: {
     title: string;
     date: string;
     lieu: string;
@@ -253,15 +253,15 @@ export default function MesBilletsPage() {
                           <div className="flex items-center justify-between gap-3">
                             <div>
                               <p className="text-xs uppercase tracking-wider text-jaune">Billet</p>
-                              <p className="text-lg font-bold">{t.activity.title}</p>
+                              <p className="text-lg font-bold">{t.event.title}</p>
                             </div>
                             <Ticket className="h-6 w-6 text-jaune" />
                           </div>
                           <p className="mt-2 text-sm text-white/80">
-                            {t.activity.date} · {t.activity.lieu}
+                            {t.event.date} · {t.event.lieu}
                           </p>
-                          {t.activity.theme && (
-                            <p className="mt-1 text-sm text-jaune">{t.activity.theme}</p>
+                          {t.event.theme && (
+                            <p className="mt-1 text-sm text-jaune">{t.event.theme}</p>
                           )}
                         </div>
 

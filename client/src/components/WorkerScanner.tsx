@@ -54,6 +54,10 @@ export default function WorkerScanner({
   const [attendanceMessage, setAttendanceMessage] = useState("");
   const [attendanceExporting, setAttendanceExporting] = useState(false);
 
+  const [scanEventType, setScanEventType] = useState("");
+  const [scanEventId, setScanEventId] = useState("");
+  const [scanEvents, setScanEvents] = useState<{ announcements: any[]; activities: any[] }>({ announcements: [], activities: [] });
+
   const syncId = useRef("");
   const lookupRef = useRef<(value: string) => Promise<void>>(
     async () => {}
@@ -84,6 +88,10 @@ export default function WorkerScanner({
 
   async function lookup(value: string) {
     if (!value.trim()) return;
+    if (!scanEventType || !scanEventId) {
+      setMessage("Choisis d’abord l’annonce ou l’activité pour laquelle tu scannes.");
+      return;
+    }
     setBusy(true);
     setMessage("");
     setTicket(null);
@@ -93,7 +101,9 @@ export default function WorkerScanner({
     try {
       const data = await api(
         "/api/worker/scan/preview?value=" +
-        encodeURIComponent(value.trim())
+        encodeURIComponent(value.trim()) +
+        "&eventType=" + encodeURIComponent(scanEventType) +
+        "&eventId=" + encodeURIComponent(scanEventId)
       );
       setTicket(data.ticket);
       setValid(data.result === "valid");
@@ -112,6 +122,12 @@ export default function WorkerScanner({
   lookupRef.current = lookup;
   useEffect(() => {
     let alive = true;
+
+    api("/api/worker/scan/events")
+      .then((data) => {
+        if (alive) setScanEvents(data);
+      })
+      .catch(() => {});
 
     api("/api/worker/attendance/activities")
       .then((data) => {
@@ -172,6 +188,10 @@ export default function WorkerScanner({
 
   async function confirm() {
     if (!ticket || !valid || busy || saved) return;
+    if (!scanEventType || !scanEventId) {
+      setMessage("Choisis d’abord l’annonce ou l’activité pour laquelle tu scannes.");
+      return;
+    }
     setBusy(true);
     setMessage("");
 
@@ -184,6 +204,8 @@ export default function WorkerScanner({
 
       const data = await api("/api/worker/scan/confirm", {
         ticketCode: ticket.ticketCode,
+        eventType: scanEventType,
+        eventId: Number(scanEventId),
         deviceId,
         syncId: syncId.current,
       });
@@ -296,6 +318,25 @@ export default function WorkerScanner({
         Scanner un billet
       </h2>
 
+      <div style={{ marginTop: 16 }}>
+        <label style={{ display: "block", marginBottom: 8 }}>
+          Événement à scanner
+          <select value={scanEventType} onChange={(event) => { setScanEventType(event.target.value); setScanEventId(""); setTicket(null); setValid(false); setSaved(false); setMessage(""); }} style={{ width: "100%", boxSizing: "border-box", padding: 14, marginTop: 8, border: "1px solid #94a3b8", borderRadius: 10, color: "#0f172a", background: "#fff" }}>
+            <option value="">Choisir le type d’événement</option>
+            <option value="announcement">Annonce avec inscription</option>
+            <option value="activity">Activité</option>
+          </select>
+        </label>
+        <label style={{ display: "block" }}>
+          {scanEventType === "announcement" ? "Annonce" : "Activité"}
+          <select value={scanEventId} onChange={(event) => { setScanEventId(event.target.value); setTicket(null); setValid(false); setSaved(false); setMessage(""); }} disabled={!scanEventType} style={{ width: "100%", boxSizing: "border-box", padding: 14, marginTop: 8, border: "1px solid #94a3b8", borderRadius: 10, color: "#0f172a", background: "#fff" }}>
+            <option value="">{scanEventType === "announcement" ? "Choisir une annonce" : "Choisir une activité"}</option>
+            {scanEventType === "announcement" && scanEvents.announcements.map((a) => <option key={a.id} value={String(a.id)}>{a.title}</option>)}
+            {scanEventType === "activity" && scanEvents.activities.map((a) => <option key={a.id} value={String(a.id)}>{a.title}</option>)}
+          </select>
+        </label>
+      </div>
+
       <div
         id={id}
         style={{ width: "100%", overflow: "hidden", marginTop: 16 }}
@@ -360,9 +401,9 @@ export default function WorkerScanner({
               .filter(Boolean).join(" ")}
           </h3>
           <p>Billet : {ticket.ticketCode}</p>
-          <p>Activité : {ticket.activityTitle || "—"}</p>
-          <p>Date : {ticket.activityDate || "—"}</p>
-          <p>Lieu : {ticket.activityLieu || "—"}</p>
+          <p>Événement : {ticket.eventTitle || "—"}</p>
+          <p>Date : {ticket.eventDate || "—"}</p>
+          <p>Lieu : {ticket.eventLieu || "—"}</p>
           <p>Quartier : {ticket.quartier || "—"}</p>
           <p>Église : {ticket.eglise || "—"}</p>
 

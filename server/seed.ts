@@ -65,7 +65,14 @@ export async function seedIfEmpty(hash: (pw: string) => string) {
     { title: "Retraite de préparation spirituelle", date: "2027-07-17", lieu: "Bord du lac Kivu", tag: "Retraite", description: "Un week-end de prière, de jeûne et de communion pour les ouvriers avant la grande semaine ENVOL 2027.", image: IMG("act-retraite") },
     { title: "Conférence ENVOL 2027 – ouverture", date: "2027-08-12", lieu: "Église Gloire de Dieu, Goma", tag: "Conférence", description: "Cérémonie d'ouverture de la conférence : louange, accueil des délégations et message inaugural. Entrée gratuite.", image: IMG("hero1") },
   ];
+  const existingAnnouncements = await storage.listAnnouncements(true);
+  const existingAnnouncementKeys = new Set(
+    existingAnnouncements.map((a) => `${a.title}|${a.date}`)
+  );
+
   for (const a of ann) {
+    const key = `${a.title}|${a.date}`;
+    if (existingAnnouncementKeys.has(key)) continue;
     await storage.createAnnouncement({ ...a, published: true });
   }
 
@@ -79,7 +86,11 @@ export async function seedIfEmpty(hash: (pw: string) => string) {
     { title: "Action sociale : vivres et vêtements", category: "speciale", description: "Distribution de vivres et de vêtements aux familles déplacées, en partenariat avec les familles de l'église.", date: "2026-09-19", lieu: "Quartier Mugunga, Goma", image: IMG("act-social"), fbPhotos: "https://www.facebook.com/", fbVideos: "", schedule: "", theme: "", speakers: "", programUrl: "", gallery: "[]", upcoming: false, published: true },
     { title: "Retraite spirituelle au bord du lac", category: "speciale", description: "Deux jours de prière, de méditation et de communion fraternelle au lever du soleil sur le lac Kivu.", date: "2026-07-11", lieu: "Lac Kivu", image: IMG("act-retraite"), fbPhotos: "https://www.facebook.com/", fbVideos: "", schedule: "", theme: "", speakers: "", programUrl: "", gallery: "[]", upcoming: false, published: true },
   ];
+  const existingActivities = await storage.listActivities(true);
+  const existingActivityTitles = new Set(existingActivities.map((a) => a.title));
+
   for (const a of acts) {
+    if (existingActivityTitles.has(a.title)) continue;
     await storage.createActivity(a as any);
   }
 
