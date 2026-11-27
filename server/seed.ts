@@ -51,9 +51,13 @@ export async function seedIfEmpty(hash: (pw: string) => string) {
   "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114733/envol2027/hero/hero-nouveau-4.jpg",
   "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114734/envol2027/hero/hero-nouveau-5.jpg"
 ];
+  const existingSlides = await storage.listSlides();
+  const existingSlideImages = new Set(existingSlides.map((slide) => slide.image));
+
   for (let i = 0; i < heroSlides.length; i++) {
     const url = heroSlides[i];
-    await storage.addSlide(url, i);
+    if (existingSlideImages.has(url)) continue;
+    await storage.addSlide(url, existingSlides.length + i);
   }
 
   const ann = [
