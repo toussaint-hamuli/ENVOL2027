@@ -587,11 +587,12 @@ function PublicationsAdmin() {
 function AnnouncementsAdmin() {
   const { data, isLoading } = useQuery<Announcement[]>({ queryKey: ["/api/admin/announcements"] });
   const activities = useQuery<Activity[]>({ queryKey: ["/api/admin/activities"] });
+  const counts = useQuery<{ announcements: Record<string, number>; activities: Record<string, number> }>({ queryKey: ["/api/admin/registration-counts"] });
   const [edit, setEdit] = useState<any>(null);
   const [del, setDel] = useState<Announcement | null>(null);
   const [q, setQ] = useState("");
   const t = useErrToast();
-  const inv = () => { ["/api/admin/announcements", "/api/public/announcements", "/api/admin/stats"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] })); };
+  const inv = () => { ["/api/admin/announcements", "/api/public/announcements", "/api/admin/registration-counts", "/api/admin/stats"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] })); };
   const save = useMutation({
     mutationFn: (a: any) => { const { id, ...body } = a; body.endDate = body.endDate || null; return id ? apiRequest("PATCH", `/api/admin/announcements/${id}`, body) : apiRequest("POST", "/api/admin/announcements", body); },
     onSuccess: () => { inv(); setEdit(null); t.ok("Annonce enregistrée"); }, onError: t.err,
@@ -605,7 +606,8 @@ function AnnouncementsAdmin() {
       <button className={btnPrimary} onClick={() => setEdit({ ...emptyAnn })} data-testid="button-new-annonce"><Plus className="h-4 w-4" />Nouvelle annonce</button></>}>
       {isLoading ? <Skeleton className="h-40" /> : (
         <ul className="divide-y divide-border">
-          {list.map((a) => { const b = dateBadge(a.date); return (
+          {list.map((a) => { const b = dateBadge(a.date);
+                const inscrits = counts.data?.announcements?.[String(a.id)] ?? 0; return (
             <li key={a.id} className="flex flex-wrap sm:flex-nowrap items-center gap-3 py-3" data-testid={`row-annonce-${a.id}`}>
               <div className="h-14 w-20 shrink-0 overflow-hidden rounded-lg bg-muted">{a.image && <img src={img(a.image)} alt="" className="h-full w-full object-cover" />}</div>
               <div className="min-w-0 flex-1 basis-[calc(100%-92px)] sm:basis-auto">
@@ -613,6 +615,7 @@ function AnnouncementsAdmin() {
                 <p className="text-xs text-muted-foreground">{b.day} {b.month} {b.year} · {a.tag} · {a.lieu}</p>
               </div>
               <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${a.published ? "bg-[#E8F7EE] text-[#14532D]" : "bg-muted text-muted-foreground"}`} data-testid={`status-annonce-${a.id}`}>{a.published ? "Publiée" : "Brouillon"}</span>
+              <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">{inscrits} inscrit{inscrits > 1 ? "s" : ""}</span>
               <div className="flex gap-1.5">
                 <button className={iconBtn} aria-label={a.published ? "Dépublier" : "Publier"} title={a.published ? "Dépublier" : "Publier"} onClick={() => toggle.mutate(a)} data-testid={`button-toggle-annonce-${a.id}`}>{a.published ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
                 <button className={iconBtn} aria-label="Modifier" onClick={() => setEdit({ ...a })} data-testid={`button-edit-annonce-${a.id}`}><Pencil className="h-4 w-4" /></button>
@@ -631,7 +634,7 @@ function AnnouncementsAdmin() {
               <Field label="Date de début *"><Input type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} className="h-11 rounded-xl" data-testid="input-ann-date" /></Field>
               <Field label="Date de fin (multi-jours)" hint="Laisse vide pour une activité d’un seul jour."><Input type="date" value={edit.endDate || ""} onChange={(e) => setEdit({ ...edit, endDate: e.target.value })} className="h-11 rounded-xl" data-testid="input-ann-end-date" /></Field>
               <Field label="Tag / catégorie" hint="Ex : Leadership, Formation, Louange"><Input value={edit.tag} onChange={(e) => setEdit({ ...edit, tag: e.target.value })} list="tags" className="h-11 rounded-xl" data-testid="input-ann-tag" />
-                <datalist id="tags">{["Leadership", "Formation", "Louange", "Évangélisation", "Retraite", "Conférence", "Inscriptions", "Social"].map((x) => <option key={x} value={x} />)}</datalist></Field>
+                <datalist id="tags">{["Formation", "Culte de jeunes", "Banquet", "Prière", "Évangélisation", "Retraite", "Conférence", "Action sociale", "Louange", "Sortie / excursion", "Réunion", "Autre"].map((x) => <option key={x} value={x} />)}</datalist></Field>
               <label className="flex items-center gap-3"><Switch checked={!!edit.registrationOpen} onCheckedChange={(v) => setEdit({ ...edit, registrationOpen: v })} data-testid="switch-ann-registration" /><span className="text-sm font-semibold">Inscription ouverte</span></label>
               <label className="flex items-center gap-3"><Switch checked={!!edit.isPaid} onCheckedChange={(v) => setEdit({ ...edit, isPaid: v })} data-testid="switch-ann-paid" /><span className="text-sm font-semibold">Activité payante</span></label>
               {edit.isPaid && <Field label="Prix"><Input value={edit.price || ""} onChange={(e) => setEdit({ ...edit, price: e.target.value })} placeholder="Ex : 5 000 FC" className="h-11 rounded-xl" data-testid="input-ann-price" /></Field>}
@@ -668,11 +671,12 @@ const emptyAct = {
 
 function ActivitiesAdmin() {
   const { data, isLoading } = useQuery<Activity[]>({ queryKey: ["/api/admin/activities"] });
+    const counts = useQuery<{ announcements: Record<string, number>; activities: Record<string, number> }>({ queryKey: ["/api/admin/registration-counts"] });
   const [edit, setEdit] = useState<any>(null);
   const [del, setDel] = useState<Activity | null>(null);
   const [cat, setCat] = useState("");
   const t = useErrToast();
-  const inv = () => { ["/api/admin/activities", "/api/public/activities", "/api/admin/stats"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] })); };
+  const inv = () => { ["/api/admin/activities", "/api/public/activities", "/api/admin/registration-counts", "/api/admin/stats"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] })); };
   const save = useMutation({
     mutationFn: (a: any) => { const { id, ...body } = a; return id ? apiRequest("PATCH", `/api/admin/activities/${id}`, body) : apiRequest("POST", `/api/admin/activities`, body); },
     onSuccess: () => { inv(); setEdit(null); t.ok("Album d’activité enregistré"); }, onError: t.err,
@@ -700,6 +704,7 @@ function ActivitiesAdmin() {
       {isLoading ? <Skeleton className="h-40" /> : (
         <ul className="divide-y divide-border">
           {list.map((a) => {
+            const inscrits = counts.data?.activities?.[String(a.id)] ?? 0;
             let photos: string[] = [];
             try { photos = JSON.parse(a.gallery || "[]"); } catch {}
             return (
@@ -714,6 +719,7 @@ function ActivitiesAdmin() {
                   </p>
                 </div>
                 <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${a.published ? "bg-[#E8F7EE] text-[#14532D]" : "bg-muted text-muted-foreground"}`}>{a.published ? "Publiée" : "Brouillon"}</span>
+                <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">{inscrits} inscrit{inscrits > 1 ? "s" : ""}</span>
                 <div className="flex gap-1.5">
                   <button className={iconBtn} aria-label={a.published ? "Dépublier" : "Publier"} onClick={() => toggle.mutate(a)}>{a.published ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
                   <button className={iconBtn} aria-label="Modifier" onClick={() => setEdit({ ...a })} data-testid={`button-edit-activite-${a.id}`}><Pencil className="h-4 w-4" /></button>

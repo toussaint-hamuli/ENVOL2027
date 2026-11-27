@@ -947,13 +947,21 @@ app.get("/api/public/site", async (req, res) => {
     if (list.length >= 5) return res.status(400).json({ message: "Maximum 5 images dans le slider." });
     const image = String(req.body?.image || "");
     if (!image) return res.status(400).json({ message: "Image requise" });
-    res.status(201).json(await storage.addSlide(image, list.length));
+
+    const normalizedImage = image.trim();
+    const alreadyExists = list.some((slide) => slide.image === normalizedImage);
+    if (alreadyExists) {
+      return res.status(409).json({ message: "Cette image est déjà présente dans le slider." });
+    }
+
+    res.status(201).json(await storage.addSlide(normalizedImage, list.length));
   });
   app.patch("/api/admin/slides/:id", async (req, res) => res.json(await storage.updateSlide(Number(req.params.id), String(req.body?.image || ""))));
   app.delete("/api/admin/slides/:id", async (req, res) => { await storage.deleteSlide(Number(req.params.id)); res.json({ ok: true }); });
 
   // Announcements
   app.get("/api/admin/announcements", async (req, res) => res.json(await storage.listAnnouncements(true)));
+  app.get("/api/admin/registration-counts", async (req, res) => res.json(await storage.registrationCounts()));
   app.post("/api/admin/announcements", async (req, res) => {
     const p = insertAnnouncementSchema.safeParse(req.body);
     if (!p.success) return res.status(400).json(zErr(p.error));

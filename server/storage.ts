@@ -1055,6 +1055,34 @@ return db.select().from(participants)
     };
   }
 
+  async registrationCounts(): Promise<{
+    announcements: Record<string, number>;
+    activities: Record<string, number>;
+  }> {
+    const announcementRows = await db
+      .select({
+        id: announcements.id,
+        total: sql<number>`count(${registrations.id})::int`,
+      })
+      .from(announcements)
+      .leftJoin(registrations, eq(registrations.announcementId, announcements.id))
+      .groupBy(announcements.id);
+
+    const activityRows = await db
+      .select({
+        id: activities.id,
+        total: sql<number>`count(${registrations.id})::int`,
+      })
+      .from(activities)
+      .leftJoin(registrations, eq(registrations.activityId, activities.id))
+      .groupBy(activities.id);
+
+    return {
+      announcements: Object.fromEntries(announcementRows.map((row) => [String(row.id), Number(row.total || 0)])),
+      activities: Object.fromEntries(activityRows.map((row) => [String(row.id), Number(row.total || 0)])),
+    };
+  }
+
   async attendanceByActivity(): Promise<any[]> {
     return raw(sql`
       SELECT
