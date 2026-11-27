@@ -104,7 +104,9 @@ const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || "uploads");
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
-  await seedIfEmpty(hashPassword);
+  if (process.env.SKIP_SEED !== "1") {
+    await seedIfEmpty(hashPassword);
+  }
 
   app.use("/api/uploads", express.static(UPLOAD_DIR, { maxAge: "30d", immutable: true }));
 
