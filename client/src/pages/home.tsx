@@ -286,11 +286,15 @@ function AutoPauseVideo({
 
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (!entry.isIntersecting) {
+        if (entry.isIntersecting) {
+          video.play().catch(() => {
+            // Le navigateur peut bloquer la lecture automatique avec le son.
+          });
+        } else {
           video.pause();
         }
       },
-      { threshold: 0.25 }
+      { threshold: 0.5 }
     );
 
     observer.observe(video);
@@ -302,9 +306,6 @@ function AutoPauseVideo({
     <video
       ref={videoRef}
       src={src}
-      autoPlay
-      muted
-      loop
       controls
       playsInline
       preload="metadata"

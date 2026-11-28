@@ -390,7 +390,7 @@ export class DatabaseStorage {
   async getDepartmentByName(name: string): Promise<any> {
     const rows = await raw(sql`
       SELECT id, name FROM departments
-      WHERE name = ${name}
+      WHERE lower(trim(name)) = lower(trim(${name}))
       LIMIT 1
     `);
     return rows[0];
@@ -571,18 +571,163 @@ export class DatabaseStorage {
     await db.delete(contributions).where(eq(contributions.id, id));
   }
 
+
+  async listChoraleSongs(activityId?: number): Promise<any[]> {
+    if (activityId) {
+      return raw(sql`SELECT cs.*, a.title AS activity_titre FROM chorale_songs cs LEFT JOIN activities a ON a.id = cs.activity_id WHERE cs.activity_id = ${activityId} ORDER BY cs.id DESC`);
+    }
+    return raw(sql`SELECT cs.*, a.title AS activity_titre FROM chorale_songs cs LEFT JOIN activities a ON a.id = cs.activity_id ORDER BY cs.id DESC`);
+  }
+
+  async createChoraleSong(data: Row) {
+    const rows = await raw(sql`
+      INSERT INTO chorale_songs
+        (activity_id, titre, artiste, tonalite, audio_url, paroles_url, intervenants, notes, cree_par, cree_le)
+      VALUES
+        (${data.activityId ?? null}, ${data.titre}, ${data.artiste ?? null}, ${data.tonalite ?? null}, ${data.audioUrl ?? null}, ${data.parolesUrl ?? null}, ${data.intervenants ?? null}, ${data.notes ?? null}, ${data.creePar ?? null}, ${new Date().toISOString()})
+      RETURNING *
+    `);
+    return rows[0];
+  }
+
+  async deleteChoraleSong(id: number) {
+    await raw(sql`DELETE FROM chorale_songs WHERE id = ${id}`);
+  }
+
+  async listChoraleRepetitions(): Promise<any[]> {
+    return raw(sql`SELECT * FROM chorale_repetitions ORDER BY date DESC, id DESC`);
+  }
+
+  async createChoraleRepetition(data: Row) {
+    const rows = await raw(sql`
+      INSERT INTO chorale_repetitions
+        (titre, date, heure, lieu, notes, cree_par, cree_le)
+      VALUES
+        (${data.titre}, ${data.date}, ${data.heure ?? null}, ${data.lieu ?? null}, ${data.notes ?? null}, ${data.creePar ?? null}, ${new Date().toISOString()})
+      RETURNING *
+    `);
+    return rows[0];
+  }
+
+  async setChoralePresence(repetitionId: number, workerId: number, statut: string) {
+    await raw(sql`DELETE FROM chorale_presences WHERE repetition_id = ${repetitionId} AND worker_id = ${workerId}`);
+    const rows = await raw(sql`
+      INSERT INTO chorale_presences (repetition_id, worker_id, statut, confirme_le)
+      VALUES (${repetitionId}, ${workerId}, ${statut}, ${new Date().toISOString()})
+      RETURNING *
+    `);
+    return rows[0];
+  }
+
+  async listChoralePresences(repetitionId: number): Promise<any[]> {
+    return raw(sql`SELECT * FROM chorale_presences WHERE repetition_id = ${repetitionId}`);
+  }
+
+  async listChoraleAcces(): Promise<any[]> {
+    return raw(sql`
+      SELECT ca.*, w.nom, w.whatsapp
+      FROM chorale_acces ca
+      LEFT JOIN workers w ON w.id = ca.worker_id
+      ORDER BY ca.id DESC
+    `);
+  }
+
+  async grantChoraleAcces(data: Row) {
+    await raw(sql`DELETE FROM chorale_acces WHERE worker_id = ${data.workerId}`);
+    const rows = await raw(sql`
+      INSERT INTO chorale_acces
+        (worker_id, peut_annoncer, peut_repertoire, peut_appel, accorde_par, cree_le)
+      VALUES
+        (${data.workerId}, ${data.peutAnnoncer ? 1 : 0}, ${data.peutRepertoire ? 1 : 0}, ${data.peutAppel ? 1 : 0}, ${data.accordePar ?? null}, ${new Date().toISOString()})
+      RETURNING *
+    `);
+    return rows[0];
+  }
+
+  async choraleCan(workerId: number, droit: string): Promise<boolean> {
+    const rows = await raw(sql`SELECT * FROM chorale_acces WHERE worker_id = ${workerId} LIMIT 1`);
+    const a = rows[0];
+    if (!a) return false;
+    if (droit === "annoncer") return !!a.peut_annoncer;
+    if (droit === "repertoire") return !!a.peut_repertoire;
+    if (droit === "appel") return !!a.peut_appel;
+    return false;
+  }
+
+  async isChoraleChef(workerId: number): Promise<boolean> {
+    const rows = await raw(sql`
+      SELECT 1
+      FROM worker_departments wd
+      JOIN departments d ON d.id = wd.department_id
+      WHERE wd.worker_id = ${workerId}
+        AND d.name = 'Chorale'
+        AND wd.chief_position = 'Chef principal'
+      LIMIT 1
+    `);
+    return rows.length > 0;
+  }
+
   async listDepartments(): Promise<any[]> {
+    return raw(sql`
+      SELECT
+        d.id,
+        d.name,
+        d.description,
+        d.active,
+        COUNT(wd.id)::int AS "workerCount"
+      FROM departments d
+      LEFT JOIN worker_departments wd ON wd.department_id = d.id
+      GROUP BY d.id, d.name, d.description, d.active
+      ORDER BY d.name ASC
+    `);
+  }
+
+  async listActiveDepartments(): Promise<any[]> {
     return raw(sql`
       SELECT id, name, description
       FROM departments
+      WHERE active = true
       ORDER BY name ASC
     `);
   }
 
   async createDepartment(name: string, description: string) {
     return rawRun(sql`
-      INSERT INTO departments (name, description, created_at)
-      VALUES (${name}, ${description}, ${Date.now()})
+      INSERT INTO departments (name, description, active, created_at)
+      VALUES (${name.trim()}, ${description.trim()}, true, ${Date.now()})
+    `);
+  }
+
+  async updateDepartment(id: number, name: string, description: string) {
+    return rawRun(sql`
+      UPDATE departments
+      SET name = ${name.trim()}, description = ${description.trim()}
+      WHERE id = ${id}
+    `);
+  }
+
+  async setDepartmentActive(id: number, active: boolean) {
+    return rawRun(sql`
+      UPDATE departments
+      SET active = ${active}
+      WHERE id = ${id}
+    `);
+  }
+
+  async deleteDepartment(id: number) {
+    const [row] = await raw(sql`
+      SELECT COUNT(*)::int AS total
+      FROM worker_departments
+      WHERE department_id = ${id}
+    `);
+
+    if (Number(row?.total || 0) > 0) {
+      throw new Error("Ce département possède des ouvriers et ne peut pas être supprimé.");
+    }
+
+    return rawRun(sql`
+      DELETE FROM departments
+      WHERE id = ${id}
     `);
   }
 
@@ -1146,3 +1291,7 @@ return db.select().from(participants)
 }
 
 export const storage = new DatabaseStorage();
+
+export async function updateWorkerPhoto(workerId: number, photo: string) {
+  await db.execute(sql`UPDATE workers SET photo = ${photo} WHERE id = ${workerId}`);
+}

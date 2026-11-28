@@ -179,6 +179,106 @@ function Dashboard({ go }: { go: (s: SectionId) => void }) {
   );
 }
 
+// ---------- Departments ----------
+type DepartmentRow = { id: number; name: string; description: string; active: boolean; workerCount: number };
+
+function DepartmentsAdmin() {
+  const { data, isLoading } = useQuery<DepartmentRow[]>({ queryKey: ["/api/admin/departments"] });
+  const [edit, setEdit] = useState<any>(null);
+  const [del, setDel] = useState<DepartmentRow | null>(null);
+  const t = useErrToast();
+  const inv = () => {
+    ["/api/admin/departments", "/api/public/departments", "/api/admin/stats"].forEach((key) =>
+      queryClient.invalidateQueries({ queryKey: [key] })
+    );
+  };
+  const save = useMutation({
+    mutationFn: (department: any) => {
+      const { id, ...body } = department;
+      return id
+        ? apiRequest("PATCH", `/api/admin/departments/${id}`, body)
+        : apiRequest("POST", "/api/admin/departments", body);
+    },
+    onSuccess: () => { inv(); setEdit(null); t.ok("Département enregistré"); },
+    onError: t.err,
+  });
+  const toggle = useMutation({
+    mutationFn: (department: DepartmentRow) =>
+      apiRequest("PATCH", `/api/admin/departments/${department.id}/active`, { active: !department.active }),
+    onSuccess: () => { inv(); t.ok("Statut du département modifié"); },
+    onError: t.err,
+  });
+  const rm = useMutation({
+    mutationFn: (id: number) => apiRequest("DELETE", `/api/admin/departments/${id}`),
+    onSuccess: () => { inv(); setDel(null); t.ok("Département supprimé"); },
+    onError: t.err,
+  });
+  const list = data ?? [];
+
+  return (
+    <Panel
+      title="Départements"
+      desc="Gère les départements proposés lors de l’inscription des ouvriers."
+      actions={<button className={btnPrimary} onClick={() => setEdit({ name: "", description: "" })}><Plus className="h-4 w-4" />Nouveau département</button>}
+    >
+      {isLoading ? <Skeleton className="h-40" /> : (
+        <ul className="divide-y divide-border">
+          {list.map((department) => (
+            <li key={department.id} className="flex flex-wrap items-center gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-nuit">{department.name}</p>
+                <p className="text-xs text-muted-foreground">{department.description || "Aucune description"} · {department.workerCount} ouvrier{department.workerCount > 1 ? "s" : ""}</p>
+              </div>
+              <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${department.active ? "bg-[#E8F7EE] text-[#14532D]" : "bg-muted text-muted-foreground"}`}>
+                {department.active ? "Actif" : "Inactif"}
+              </span>
+              <div className="flex gap-1.5">
+                <button className={iconBtn} aria-label={department.active ? "Désactiver" : "Activer"} onClick={() => toggle.mutate(department)}>
+                  {department.active ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+                <button className={iconBtn} aria-label="Modifier" onClick={() => setEdit({ ...department })}><Pencil className="h-4 w-4" /></button>
+                <button className={iconBtn} aria-label="Supprimer" onClick={() => setDel(department)}><Trash2 className="h-4 w-4 text-destructive" /></button>
+              </div>
+            </li>
+          ))}
+          {list.length === 0 && <li className="py-8 text-center text-muted-foreground">Aucun département.</li>}
+        </ul>
+      )}
+
+      <Dialog open={!!edit} onOpenChange={(open) => !open && setEdit(null)}>
+        <DialogContent className="max-w-lg rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>{edit?.id ? "Modifier le département" : "Nouveau département"}</DialogTitle>
+          </DialogHeader>
+          {edit && (
+            <div className="grid gap-4">
+              <Field label="Nom *">
+                <Input value={edit.name} onChange={(event) => setEdit({ ...edit, name: event.target.value })} className="h-11 rounded-xl" />
+              </Field>
+              <Field label="Description">
+                <Textarea rows={3} value={edit.description || ""} onChange={(event) => setEdit({ ...edit, description: event.target.value })} className="rounded-xl" />
+              </Field>
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <button className={btnGhost} onClick={() => setEdit(null)}>Annuler</button>
+            <button className={btnPrimary} disabled={save.isPending} onClick={() => save.mutate(edit)}>
+              {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Enregistrer
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDelete
+        open={!!del}
+        onOpenChange={(open) => !open && setDel(null)}
+        what={`le département « ${del?.name} »`}
+        onConfirm={() => del && rm.mutate(del.id)}
+      />
+    </Panel>
+  );
+}
+
 // ---------- Slider ----------
 function SliderAdmin() {
   const { data, isLoading } = useQuery<Slide[]>({ queryKey: ["/api/admin/slides"] });
@@ -893,7 +993,7 @@ function WorkersAdmin() {
                   <td className="px-2 text-muted-foreground">{w.eglise || "–"}</td>
                   <td className="px-2 text-muted-foreground whitespace-nowrap">{relTime(w.createdAt)}</td>
                   <td className="px-2"><select value={w.statut} onChange={(e) => setStatus.mutate({ id: w.id, statut: e.target.value })} className={`h-8 rounded-full px-2.5 text-xs font-bold border-0 ${stCls[w.statut]}`} data-testid={`select-statut-${w.id}`}>{STATUTS.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}</select></td>
-                  <td className="px-2 text-right"><button className="mr-1 h-8 rounded-full border border-border px-2 text-xs font-semibold text-nuit" onClick={() => { setChiefWorker(w); setChiefPosition("Chef principal"); }}>Nommer comme chef</button><button className={iconBtn} aria-label="Supprimer" onClick={() => setDel(w)}><Trash2 className="h-4 w-4 text-destructive" /></button></td>
+                  <td className="px-2 text-right whitespace-nowrap"><div className="inline-flex items-center gap-1 whitespace-nowrap"><button className="h-8 shrink-0 whitespace-nowrap rounded-full border border-border px-3 text-xs font-semibold text-nuit" onClick={() => { setChiefWorker(w); setChiefPosition("Chef principal"); }}>Nommer chef</button><button className={iconBtn + " shrink-0"} aria-label="Supprimer" onClick={() => setDel(w)}><Trash2 className="h-4 w-4 text-destructive" /></button></div></td>
                 </tr>
               ))}
             </tbody>
@@ -981,8 +1081,9 @@ function ContributionsAdmin() {
 }
 
 // ---------- Shell ----------
-type SectionId = "dashboard" | "slider" | "presentation" | "annonces" | "activites" | "suggestions" | "ouvriers" | "contributions" | "apropos" | "parametres" | "publications";
+type SectionId = "dashboard" | "slider" | "presentation" | "annonces" | "activites" | "suggestions" | "ouvriers" | "departements" | "contributions" | "apropos" | "parametres" | "publications";
 const SECTIONS: { id: SectionId; label: string; icon: any }[] = [
+  { id: "departements", label: "Départements", icon: Users },
   { id: "dashboard", label: "Tableau de bord", icon: LayoutDashboard },
   { id: "slider", label: "Slider accueil", icon: Images },
   { id: "presentation", label: "Présentation", icon: FileText },
@@ -1070,6 +1171,7 @@ export default function AdminPage() {
           {sec === "activites" && <ActivitiesAdmin />}
           {sec === "suggestions" && <SuggestionsAdmin />}
           {sec === "ouvriers" && <WorkersAdmin />}
+          {sec === "departements" && <DepartmentsAdmin />}
           {sec === "contributions" && <ContributionsAdmin />}
           {sec === "apropos" && <SettingsForm title="Page À propos" desc="Histoires et équipe dirigeante" fields={[{ k: "histoireJeunesse", label: "Histoire de la Jeunesse Au Seuil de la Vie", long: true, hint: "Laissez une ligne vide entre deux paragraphes" }, { k: "histoireEglise", label: "Histoire de l'Église Gloire de Dieu", long: true }]}
             extra={(d, set) => <TeamEditor team={d.team ?? []} onChange={(team) => set({ team })} />} />}

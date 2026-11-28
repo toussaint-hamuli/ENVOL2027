@@ -556,3 +556,47 @@ export type SiteSettings = {
   team: TeamMember[];
   suggestionGoal: number;
 };
+
+
+export const choraleSongs = sqliteTable("chorale_songs", {
+  id: serial("id").primaryKey(),
+  activityId: integer("activity_id"),
+  titre: text("titre").notNull(),
+  artiste: text("artiste"),
+  tonalite: text("tonalite"),
+  audioUrl: text("audio_url"),
+  parolesUrl: text("paroles_url"),
+  intervenants: text("intervenants"),
+  notes: text("notes"),
+  creePar: integer("cree_par"),
+  creeLe: text("cree_le").notNull(),
+});
+
+export const choraleRepetitions = sqliteTable("chorale_repetitions", {
+  id: serial("id").primaryKey(),
+  titre: text("titre").notNull(),
+  date: text("date").notNull(),
+  heure: text("heure"),
+  lieu: text("lieu"),
+  notes: text("notes"),
+  creePar: integer("cree_par"),
+  creeLe: text("cree_le").notNull(),
+});
+
+export const choralePresences = sqliteTable("chorale_presences", {
+  id: serial("id").primaryKey(),
+  repetitionId: integer("repetition_id").notNull(),
+  workerId: integer("worker_id").notNull(),
+  statut: text("statut").notNull().default("en_attente"),
+  confirmeLe: text("confirme_le"),
+});
+
+export const choraleAcces = sqliteTable("chorale_acces", {
+  id: serial("id").primaryKey(),
+  workerId: integer("worker_id").notNull(),
+  peutAnnoncer: integer("peut_annoncer").notNull().default(0),
+  peutRepertoire: integer("peut_repertoire").notNull().default(0),
+  peutAppel: integer("peut_appel").notNull().default(0),
+  accordePar: integer("accorde_par"),
+  creeLe: text("cree_le").notNull(),
+});

@@ -2,7 +2,8 @@ import { setAuthToken } from "./client/src/lib/queryClient";
 import WorkerScanner from "./client/src/components/WorkerScanner";
 
 import { useEffect, useState } from "react";
-import { MessageCircle, Megaphone, ScanLine, ArrowLeft } from "lucide-react";
+import { Link } from "wouter";
+import { MessageCircle, Megaphone, ScanLine, ArrowLeft, Music } from "lucide-react";
 import type { FormEvent } from "react";
 
 type Worker = {
@@ -64,12 +65,38 @@ export default function EspaceOuvrier() {
   const [messages, setMessages] = useState<WorkerMessage[]>([]);
   const [nouveauMessage, setNouveauMessage] = useState("");
   const [envoiMessage, setEnvoiMessage] = useState(false);
+  const [departementsDb, setDepartementsDb] = useState<{ id: number; name: string }[]>([]);
+  const [choraleSongs, setChoraleSongs] = useState<any[]>([]);
+  const [activiteFiltre, setActiviteFiltre] = useState("");
+  const [choraleRepetitions, setChoraleRepetitions] = useState<any[]>([]);
+  const [vueChorale, setVueChorale] = useState<"repertoire" | "repetitions" | "excuse">("repertoire");
+  useEffect(() => {
+    fetch("/api/public/departements")
+      .then((r) => r.json())
+      .then((d) => setDepartementsDb(Array.isArray(d) ? d : []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if ("Notification" in window && Notification.permission === "default") {
       Notification.requestPermission();
     }
   }, []);
+  useEffect(() => {
+    if (!appartenances.some((a) => ((a as any).departmentName === "Chorale" || (a as any).name === "Chorale"))) return;
+    const headers = { Authorization: `Bearer ${jeton}` };
+    fetch("/api/chorale/songs", { headers })
+      .then((r) => r.json())
+      .then((d) => setChoraleSongs(Array.isArray(d) ? d : []))
+      .catch(() => {});
+    fetch("/api/chorale/repetitions", { headers })
+      .then((r) => r.json())
+      .then((d) => setChoraleRepetitions(Array.isArray(d) ? d : []))
+      .catch(() => {});
+  }, [appartenances, jeton]);
+
+  const estChorale = appartenances.some((a) => ((a as any).departmentName === "Chorale" || (a as any).name === "Chorale"));
+
   function marquerAnnoncesLues() {
     localStorage.setItem(
       "envol_annonces_vues",
@@ -135,6 +162,25 @@ export default function EspaceOuvrier() {
 
   setMessages(resultat);
 }
+  // Restauration de session au chargement
+  useEffect(() => {
+    const token = localStorage.getItem("envol_ouvrier_token");
+    if (!token) return;
+    setJeton(token);
+    fetch("/api/ouvriers/profil", {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (r) => {
+        if (!r.ok) throw new Error();
+        const profil = await r.json();
+        setOuvrier(profil.ouvrier);
+        setAppartenances(profil.departements || []);
+        await chargerAnnonces(token);
+        await chargerMessages(token);
+      })
+      .catch(() => localStorage.removeItem("envol_ouvrier_token"));
+  }, []);
+
   async function seConnecter(e: FormEvent) {
     e.preventDefault();
     setErreur("");
@@ -171,6 +217,8 @@ export default function EspaceOuvrier() {
       const token = resultat.token;
 
       setJeton(token);
+      localStorage.setItem("envol_ouvrier_token", token);
+      window.scrollTo(0, 0);
       setOuvrier(resultat.ouvrier);
       setMotDePasse("");
 
@@ -378,7 +426,13 @@ export default function EspaceOuvrier() {
     return new Date(timestamp).toLocaleString("fr-FR");
   }
 
-  return (
+    const estChef = appartenances.some(
+    (m: Membership) =>
+      String(m.role || "").toLowerCase().includes("chef") ||
+      String(m.chief_position || "").trim() !== ""
+  );
+
+return (
     <main className="min-h-screen bg-nuit px-4 py-8 text-white">
       <div className="mx-auto max-w-2xl">
         <header className="mb-8 text-center">
@@ -449,9 +503,9 @@ export default function EspaceOuvrier() {
                 >
                   <option value="">Choisir un département</option>
 
-                  {DEPARTEMENTS.map((nom) => (
-                    <option key={nom} value={nom}>
-                      {nom}
+                  {departementsDb.map((d) => (
+                    <option key={d.id} value={d.name}>
+                      {d.name}
                     </option>
                   ))}
                 </select>
@@ -601,7 +655,164 @@ export default function EspaceOuvrier() {
               </h3>
 
               <ul className="space-y-2">
-                {appartenances.map((d) => (
+                {appartenances.some((a) => ((a as any).departmentName === "Chorale" || (a as any).name === "Chorale")) && (
+        <section style={{
+          marginBottom: 32,
+          borderRadius: 24,
+          overflow: "hidden",
+          border: "1px solid #e5e7eb",
+          background: "#ffffff",
+          boxShadow: "0 10px 30px rgba(0,0,0,0.08)",
+        }}>
+          <div style={{
+            background: "linear-gradient(90deg, #4f46e5, #7c3aed, #c026d3)",
+            padding: "20px 24px",
+            color: "#ffffff",
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <span style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 44,
+                height: 44,
+                borderRadius: 16,
+                background: "rgba(255,255,255,0.2)",
+              }}>
+                <Music aria-hidden="true" size={24} />
+              </span>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Chorale</h2>
+                <p style={{ margin: "4px 0 0", fontSize: 13, color: "rgba(255,255,255,0.85)" }}>
+                  Répertoire, répétitions et absences
+                </p>
+              </div>
+            </div>
+          </div>
+          <div style={{ padding: 20 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {([["repertoire", "Répertoire"], ["repetitions", "Répétitions"], ["excuse", "Excuse d’absence"]] as const).map(([cle, label]) => (
+                <button
+                  key={cle}
+                  type="button"
+                  onClick={() => setVueChorale(cle)}
+                  style={{
+                    borderRadius: 999,
+                    padding: "8px 16px",
+                    fontSize: 14,
+                    fontWeight: 700,
+                    border: "none",
+                    cursor: "pointer",
+                    background: vueChorale === cle ? "#4f46e5" : "#f1f5f9",
+                    color: vueChorale === cle ? "#ffffff" : "#334155",
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {vueChorale === "repertoire" && (
+              <div style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 12 }}>
+                <select
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 12,
+                      border: "1px solid #e5e7eb",
+                      background: "#ffffff",
+                      fontSize: 14,
+                      color: "#0f172a",
+                    }}
+                    value={activiteFiltre}
+                    onChange={(e) => setActiviteFiltre(e.target.value)}
+                  >
+                    <option value="">Toutes les activités</option>
+                    {Array.from(new Set(choraleSongs.map((s2: any) => s2.activity_titre || "Sans activité"))).map((act) => (
+                      <option key={act} value={act}>{act}</option>
+                    ))}
+                  </select>
+                  {choraleSongs.filter((song: any) => !activiteFiltre || (song.activity_titre || "Sans activité") === activiteFiltre).map((song) => (
+                  <div key={song.id} style={{
+                    borderRadius: 16,
+                    border: "1px solid #e5e7eb",
+                    background: "#f8fafc",
+                    padding: 16,
+                  }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                      <div>
+                        <p style={{ margin: 0, fontWeight: 700, color: "#0f172a" }}>{song.titre}</p>
+                        <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>
+                          {song.artiste || "Artiste non renseigné"}
+                        </p>
+                      </div>
+                      {song.tonalite && (
+                        <span style={{
+                          borderRadius: 999,
+                          background: "#e0e7ff",
+                          color: "#4338ca",
+                          padding: "4px 12px",
+                          fontSize: 12,
+                          fontWeight: 700,
+                        }}>
+                          {song.tonalite}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ marginTop: 12, display: "flex", gap: 16 }}>
+                      {song.audioUrl && (
+                        <a href={song.audioUrl} target="_blank" rel="noreferrer" style={{ color: "#4f46e5", fontWeight: 700, fontSize: 13 }}>
+                          Écouter
+                        </a>
+                      )}
+                      {song.parolesUrl && (
+                        <a href={song.parolesUrl} target="_blank" rel="noreferrer" style={{ color: "#4f46e5", fontWeight: 700, fontSize: 13 }}>
+                          Paroles
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {choraleSongs.filter((song: any) => !activiteFiltre || (song.activity_titre || "Sans activité") === activiteFiltre).length === 0 && (
+                  <p style={{ margin: 0, color: "#475569", fontSize: 14 }}>Aucun chant pour le moment.</p>
+                )}
+              </div>
+            )}
+            {vueChorale === "repetitions" && (
+              <div style={{ marginTop: 20, display: "flex", flexDirection: "column", gap: 12 }}>
+                {choraleRepetitions.map((rep) => (
+                  <div key={rep.id} style={{
+                    borderRadius: 16,
+                    border: "1px solid #e5e7eb",
+                    background: "#f8fafc",
+                    padding: 16,
+                  }}>
+                    <p style={{ margin: 0, fontWeight: 700, color: "#0f172a" }}>{rep.titre}</p>
+                    <p style={{ margin: "4px 0 0", fontSize: 13, color: "#475569" }}>
+                      {rep.date} {rep.heure ? `à ${rep.heure}` : ""} — {rep.lieu || "Lieu non renseigné"}
+                    </p>
+                  </div>
+                ))}
+                {choraleRepetitions.length === 0 && (
+                  <p style={{ margin: 0, color: "#475569", fontSize: 14 }}>Aucune répétition programmée.</p>
+                )}
+              </div>
+            )}
+            {vueChorale === "excuse" && (
+              <div style={{
+                marginTop: 20,
+                borderRadius: 16,
+                border: "1px solid #fcd34d",
+                background: "#fffbeb",
+                padding: 16,
+              }}>
+                <p style={{ margin: 0, fontSize: 14, color: "#92400e" }}>
+                  Pour toute excuse d’absence, contactez un responsable de la chorale.
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+      {appartenances.map((d) => (
                   <li
                     key={d.id}
                     className="rounded-lg bg-gray-100 p-3"
@@ -699,6 +910,8 @@ export default function EspaceOuvrier() {
                 </span>
               </button>
 
+              {!estChorale && (
+              <>
               <button type="button"
                 onClick={() => setScanOuvert(true)}
                 className="col-span-2 flex items-center gap-4 rounded-3xl bg-nuit p-6 text-white shadow-xl transition active:scale-[0.98]"
@@ -716,6 +929,8 @@ export default function EspaceOuvrier() {
                 token={jeton}
                 onClose={() => setScanOuvert(false)}
               />
+              )}
+              </>
             )}
 
             </section>
@@ -921,6 +1136,14 @@ export default function EspaceOuvrier() {
               )}
             </section>
 
+            {estChef && (
+              <Link
+                href="/chef"
+                className="mb-3 block rounded-lg bg-emerald-600 p-3 text-center font-bold text-white"
+              >
+                Espace chef
+              </Link>
+            )}
             <button
               onClick={seDeconnecter}
               disabled={chargement}

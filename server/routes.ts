@@ -9,7 +9,7 @@ import path from "node:path";
 import ExcelJS from "exceljs";
 import QRCode from "qrcode";
 import { z } from "zod";
-import { storage } from "./storage";
+import { storage, updateWorkerPhoto } from "./storage";
 import { seedIfEmpty } from "./seed";
 import {
   insertPublicationSchema,
@@ -117,6 +117,32 @@ app.get("/api/public/site", async (req, res) => {
     res.json({ settings: await storage.getSettings(), slides: await storage.listSlides() });
   });
   app.get("/api/public/announcements", async (req, res) => res.json(await storage.listAnnouncements(false)));
+  app.get("/api/public/departments", async (req, res) => res.json(await storage.listActiveDepartments()));
+
+  app.get("/api/admin/departments", requireAdmin, async (req, res) => res.json(await storage.listDepartments()));
+  app.post("/api/admin/departments", requireAdmin, async (req, res) => {
+    const name = String(req.body?.name || "").trim();
+    const description = String(req.body?.description || "").trim();
+    if (!name) return res.status(400).json({ message: "Le nom du département est requis." });
+    res.status(201).json(await storage.createDepartment(name, description));
+  });
+  app.patch("/api/admin/departments/:id", requireAdmin, async (req, res) => {
+    const name = String(req.body?.name || "").trim();
+    const description = String(req.body?.description || "").trim();
+    if (!name) return res.status(400).json({ message: "Le nom du département est requis." });
+    await storage.updateDepartment(Number(req.params.id), name, description);
+    res.json({ ok: true });
+  });
+  app.patch("/api/admin/departments/:id/active", requireAdmin, async (req, res) => {
+    await storage.setDepartmentActive(Number(req.params.id), Boolean(req.body?.active));
+    res.json({ ok: true });
+  });
+  app.delete("/api/admin/departments/:id", requireAdmin, async (req, res) => {
+    await storage.deleteDepartment(Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+
   app.get("/api/public/activities", async (req, res) => res.json(await storage.listActivities(false)));
   app.get("/api/public/publications", async (req, res) => res.json(await storage.listPublications(false)));
 
@@ -388,11 +414,50 @@ app.get("/api/public/site", async (req, res) => {
       nom: worker.nom,
       whatsapp: worker.whatsapp,
       departement: worker.departement,
+      photo: worker.photo || "",
     },
   });
 });
 
+// Photo de profil du chef
+app.post("/api/worker/photo", requireWorker, express.json({ limit: "10mb" }), async (req, res) => {
+  const { dataUrl } = req.body || {};
+  const m = /^data:image\/(webp|jpeg|png);base64,(.+)$/.exec(String(dataUrl || ""));
+  if (!m) return res.status(400).json({ message: "Format d'image non supporté" });
+
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+  });
+
+  cloudinary.uploader.upload(
+    dataUrl,
+    { folder: "envol2027/profils", resource_type: "image" },
+    async (error, result) => {
+      if (error || !result?.secure_url) {
+        return res.status(500).json({ message: "Envoi de l'image impossible." });
+      }
+      try {
+        await updateWorkerPhoto((req as any).worker.id, result.secure_url);
+        res.json({ url: result.secure_url });
+      } catch (e) {
+        res.status(500).json({ message: "Enregistrement de la photo impossible." });
+      }
+    }
+  );
+});
+
 // Profil de l'ouvrier connecte
+  app.get("/api/public/departements", async (_req, res) => {
+    try {
+      const rows = await storage.listDepartments();
+      res.json(rows);
+    } catch (e) {
+      res.status(500).json({ message: "Impossible de charger les départements." });
+    }
+  });
+
   app.get("/api/ouvriers/profil", requireWorker, async (req, res) => {
     const w = (req as any).worker;
     res.json({
@@ -495,12 +560,81 @@ app.get("/api/public/site", async (req, res) => {
     });
   });
 
+  const isChefPrincipal = (departments: any[]) =>
+    departments.some(
+      (d: any) => String(d.chief_position || "").trim() === "Chef principal"
+    );
   const isChef = (departments: any[]) =>
     departments.some(
       (d) =>
         (d.chief_position && String(d.chief_position).trim() !== "") ||
         String(d.role || "").toLowerCase().includes("chef")
     );
+
+
+  app.get("/api/chorale/songs", requireWorker, async (req, res) => {
+    const activityId = req.query.activityId ? Number(req.query.activityId) : undefined;
+    res.json(await storage.listChoraleSongs(activityId));
+  });
+
+  app.post("/api/chorale/songs", requireWorker, async (req, res) => {
+    const workerId = (req as any).worker?.id;
+    if (!(await storage.choraleCan(workerId, "repertoire"))) {
+      return res.status(403).json({ message: "Accès refusé" });
+    }
+    const song = await storage.createChoraleSong({ ...req.body, creePar: workerId });
+    res.json(song);
+  });
+
+  app.delete("/api/chorale/songs/:id", requireWorker, async (req, res) => {
+    const workerId = (req as any).worker?.id;
+    if (!(await storage.choraleCan(workerId, "repertoire"))) {
+      return res.status(403).json({ message: "Accès refusé" });
+    }
+    await storage.deleteChoraleSong(Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  app.get("/api/chorale/repetitions", requireWorker, async (_req, res) => {
+    res.json(await storage.listChoraleRepetitions());
+  });
+
+  app.post("/api/chorale/repetitions", requireWorker, async (req, res) => {
+    const workerId = (req as any).worker?.id;
+    if (!(await storage.choraleCan(workerId, "annoncer"))) {
+      return res.status(403).json({ message: "Accès refusé" });
+    }
+    const repetition = await storage.createChoraleRepetition({ ...req.body, creePar: workerId });
+    res.json(repetition);
+  });
+
+  app.post("/api/chorale/presence", requireWorker, async (req, res) => {
+    const workerId = (req as any).worker?.id;
+    const { repetitionId, workerId: cible, statut } = req.body;
+    const peutAppel = await storage.choraleCan(workerId, "appel");
+    if (!peutAppel && cible !== workerId) {
+      return res.status(403).json({ message: "Accès refusé" });
+    }
+    const presence = await storage.setChoralePresence(Number(repetitionId), Number(cible || workerId), statut || "present");
+    res.json(presence);
+  });
+
+  app.get("/api/chorale/presences/:repetitionId", requireWorker, async (req, res) => {
+    res.json(await storage.listChoralePresences(Number(req.params.repetitionId)));
+  });
+
+  app.get("/api/chorale/acces", requireWorker, async (_req, res) => {
+    res.json(await storage.listChoraleAcces());
+  });
+
+  app.post("/api/chorale/acces", requireWorker, async (req, res) => {
+    const workerId = (req as any).worker?.id;
+    if (!(await storage.isChoraleChef(workerId))) {
+      return res.status(403).json({ message: "Seul le chef principal peut accorder les accès" });
+    }
+    const acces = await storage.grantChoraleAcces({ ...req.body, accordePar: workerId });
+    res.json(acces);
+  });
 
   app.get("/api/worker/team", requireWorker, async (req, res) => {
     const departments = (req as any).worker.departments;
@@ -525,8 +659,7 @@ app.get("/api/public/site", async (req, res) => {
 
     const chefDepartments = departments.filter(
       (d: any) =>
-        (d.chief_position && String(d.chief_position).trim() !== "") ||
-        String(d.role || "").toLowerCase().includes("chef")
+        String(d.chief_position || "").trim() === "Chef principal"
     );
 
     if (chefDepartments.length === 0) {
@@ -566,8 +699,7 @@ app.get("/api/public/site", async (req, res) => {
 
         const chefDepartments = departments.filter(
           (d: any) =>
-            (d.chief_position && String(d.chief_position).trim() !== "") ||
-            String(d.role || "").toLowerCase().includes("chef")
+            String(d.chief_position || "").trim() === "Chef principal"
         );
 
         if (chefDepartments.length === 0) {
@@ -754,7 +886,7 @@ app.get("/api/public/site", async (req, res) => {
 
   app.post("/api/worker/reject/:id", requireWorker, async (req, res) => {
     const departments = (req as any).worker.departments;
-    if (!isChef(departments)) {
+    if (!isChefPrincipal(departments)) {
       return res.status(403).json({ message: "Acces reserve aux chefs." });
     }
     const target = (await Promise.all(
@@ -771,7 +903,7 @@ app.get("/api/public/site", async (req, res) => {
 
   app.post("/api/worker/confirm/:id", requireWorker, async (req, res) => {
     const departments = (req as any).worker.departments;
-    if (!isChef(departments)) {
+    if (!isChefPrincipal(departments)) {
       return res.status(403).json({ message: "Accès réservé aux chefs de département." });
     }
     const target = (await Promise.all(

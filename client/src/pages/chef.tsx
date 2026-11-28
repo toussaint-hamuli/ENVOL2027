@@ -21,6 +21,16 @@ export default function ChefPage() {
   });
   const [token, setToken] = useState("");
   const [chef, setChef] = useState<any>(null);
+  const estPrincipal = (chef?.departments || []).some((d: any) => String(d.chief_position || "").trim() === "Chef principal");
+  const estChorale = (chef?.departments || []).some((d: any) => String(d.name || "").trim() === "Chorale");
+  const [choraleSongs, setChoraleSongs] = useState<any[]>([]);
+  const [choraleActivities, setChoraleActivities] = useState<any[]>([]);
+  const [choraleRepetitions, setChoraleRepetitions] = useState<any[]>([]);
+  const [choraleAcces, setChoraleAcces] = useState<any[]>([]);
+  const [nouveauChant, setNouveauChant] = useState({ titre: "", activityId: "", artiste: "", tonalite: "", audioUrl: "", parolesUrl: "", intervenants: "" });
+  const [nouvelleRepetition, setNouvelleRepetition] = useState({ titre: "", date: "", heure: "", lieu: "" });
+  const [nouvelAcces, setNouvelAcces] = useState({ workerId: "", peutAnnoncer: false, peutRepertoire: false, peutAppel: false });
+  const [photo, setPhoto] = useState("");
   const [team, setTeam] = useState<WorkerRow[]>([]);
   const [checked, setChecked] = useState<number[]>([]);
   const [online, setOnline] = useState(
@@ -48,6 +58,91 @@ export default function ChefPage() {
       JSON.stringify(checked)
     );
   }, [checked]);
+
+  useEffect(() => {
+    const t = localStorage.getItem("envol_chef_token");
+    if (!t) return;
+    setToken(t);
+    try {
+      const u = JSON.parse(localStorage.getItem("envol_chef_user") || "null");
+      if (u) setChef(u);
+    } catch {}
+    setPhoto(localStorage.getItem("envol_chef_photo") || "");
+    (async () => {
+      try {
+        await charger(t);
+        await chargerAnnonces(t);
+      } catch {
+        localStorage.removeItem("envol_chef_token");
+        localStorage.removeItem("envol_chef_user");
+        localStorage.removeItem("envol_chef_photo");
+        setToken("");
+        setChef(null);
+        setTeam([]);
+      }
+    })();
+  }, []);
+
+
+  useEffect(() => {
+    if (!token || !estChorale) return;
+    const headers = { Authorization: "Bearer " + token };
+    fetch("/api/chorale/songs", { headers })
+      .then((r) => r.json())
+      .then((d) => setChoraleSongs(Array.isArray(d) ? d : []))
+      .catch(() => {});
+    fetch("/api/chorale/repetitions", { headers })
+      .then((r) => r.json())
+      .then((d) => setChoraleRepetitions(Array.isArray(d) ? d : []))
+      .catch(() => {});
+    fetch("/api/chorale/acces", { headers })
+      .then((r) => r.json())
+      .then((d) => setChoraleAcces(Array.isArray(d) ? d : []))
+      .catch(() => {});
+  fetch("/api/activities")
+        .then((r) => r.json())
+        .then((d) => setChoraleActivities(Array.isArray(d) ? d : []))
+        .catch(() => {});
+  }, [token, estChorale]);
+
+  async function ajouterChant() {
+    const reponse = await fetch("/api/chorale/songs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ ...nouveauChant, activityId: nouveauChant.activityId ? Number(nouveauChant.activityId) : null }),
+    });
+    if (reponse.ok) {
+      const chant = await reponse.json();
+      setChoraleSongs([chant, ...choraleSongs]);
+      setNouveauChant({ titre: "", activityId: "", artiste: "", tonalite: "", audioUrl: "", parolesUrl: "", intervenants: "" });
+    }
+  }
+
+  async function ajouterRepetition() {
+    const reponse = await fetch("/api/chorale/repetitions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify(nouvelleRepetition),
+    });
+    if (reponse.ok) {
+      const repetition = await reponse.json();
+      setChoraleRepetitions([repetition, ...choraleRepetitions]);
+      setNouvelleRepetition({ titre: "", date: "", heure: "", lieu: "" });
+    }
+  }
+
+  async function accorderAcces() {
+    const reponse = await fetch("/api/chorale/acces", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ ...nouvelAcces, workerId: Number(nouvelAcces.workerId) }),
+    });
+    if (reponse.ok) {
+      const acces = await reponse.json();
+      setChoraleAcces([acces, ...choraleAcces]);
+      setNouvelAcces({ workerId: "", peutAnnoncer: false, peutRepertoire: false, peutAppel: false });
+    }
+  }
 
   useEffect(() => {
     const passerEnLigne = () => setOnline(true);
@@ -141,6 +236,10 @@ export default function ChefPage() {
       }
 
       setToken(data.token);
+      localStorage.setItem("envol_chef_token", data.token);
+      localStorage.setItem("envol_chef_user", JSON.stringify(data.worker));
+      localStorage.setItem("envol_chef_photo", data.ouvrier?.photo || "");
+      setPhoto(data.ouvrier?.photo || "");
       setChef(data.worker);
       await charger(data.token);
       await chargerAnnonces(data.token);
@@ -329,7 +428,37 @@ export default function ChefPage() {
     );
   }
 
+  const changerPhoto = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        setBusy(true);
+        const response = await fetch("/api/worker/photo", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({ dataUrl: reader.result }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || "Erreur");
+        setPhoto(data.url);
+      } catch (e: any) {
+        setMessage(e.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   function deconnexion() {
+    localStorage.removeItem("envol_chef_token");
+    localStorage.removeItem("envol_chef_user");
+    localStorage.removeItem("envol_chef_photo");
     setToken("");
     setChef(null);
     setTeam([]);
@@ -415,54 +544,93 @@ export default function ChefPage() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={deconnexion}
-            className="rounded-xl border border-white/20 px-4 py-2 text-sm font-semibold"
-          >
-            Se déconnecter
-          </button>
+          <div className="flex items-center gap-3">
+            <label className="relative cursor-pointer">
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={changerPhoto}
+              />
+              {photo ? (
+                <img
+                  src={photo}
+                  alt="Photo de profil"
+                  className="h-14 w-14 rounded-full border-2 border-white/30 object-cover"
+                />
+              ) : (
+                <div className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-white/30 bg-white/10 text-xl font-bold">
+                  {(chef?.nom || "C").charAt(0).toUpperCase()}
+                </div>
+              )}
+              <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-xs">
+                ✎
+              </span>
+            </label>
+            <div>
+              <p className="font-semibold">{chef?.nom}</p>
+              <p className="text-sm text-white/70">{chef?.departement}</p>
+            </div>
+            <button
+              type="button"
+              onClick={deconnexion}
+              className="rounded-xl border border-white/20 px-4 py-2 text-sm font-semibold"
+            >
+              Se déconnecter
+            </button>
+          </div>
         </div>
 
-        <div className="mb-6 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-white/20 bg-white/10 p-4">
+                <div className="mb-6 rounded-2xl border border-white/15 bg-white/5 p-5 shadow-lg shadow-black/20 backdrop-blur">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              {photo ? (
+                <img
+                  src={photo}
+                  alt="Photo de profil"
+                  className="h-16 w-16 rounded-full border-2 border-white/30 object-cover"
+                />
+              ) : (
+                <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-white/30 bg-white/10 text-2xl font-bold">
+                  {(chef?.nom || "C").charAt(0).toUpperCase()}
+                </div>
+              )}
+              <div>
+                <p className="text-lg font-bold">{chef?.nom || "Chef de département"}</p>
+                <p className="text-sm text-white/70">
+                  {chef?.departement || "Non renseigné"} — {estPrincipal ? "Chef principal" : "Sous-chef"}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-6 text-sm">
+              <div>
+                <p className="text-white/60">WhatsApp</p>
+                <p className="font-semibold">{chef?.whatsapp || "—"}</p>
+              </div>
+              <div>
+                <p className="text-white/60">Ouvriers</p>
+                <p className="font-semibold">{team.length}</p>
+              </div>
+              <div>
+                <p className="text-white/60">Cochés à l’appel</p>
+                <p className="font-semibold">{checked.length}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+<div className="mb-6 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-white/15 bg-white/5 p-4 shadow-lg shadow-black/20 backdrop-blur">
             <p className="text-sm text-white/70">Ouvriers en attente</p>
             <p className="mt-1 text-2xl font-bold">{pending.length}</p>
           </div>
-          <div className="rounded-2xl border border-white/20 bg-white/10 p-4">
+          <div className="rounded-2xl border border-white/15 bg-white/5 p-4 shadow-lg shadow-black/20 backdrop-blur">
             <p className="text-sm text-white/70">Ouvriers validés</p>
             <p className="mt-1 text-2xl font-bold">{confirmed.length}</p>
           </div>
-          <div className="rounded-2xl border border-white/20 bg-white/10 p-4">
-          <h2 className="text-lg font-bold">Mon profil</h2>
-          <div className="mt-3 space-y-1 text-sm text-white/80">
-            <p>
-              <span className="font-semibold text-white">Nom :</span>{" "}
-              {chef?.nom || "Chef de département"}
-            </p>
-            <p>
-              <span className="font-semibold text-white">Département :</span>{" "}
-              {chef?.departement || "Non renseigné"}
-            </p>
-            <p>
-              <span className="font-semibold text-white">WhatsApp :</span>{" "}
-              {chef?.whatsapp || "Non renseigné"}
-            </p>
-            <p>
-              <span className="font-semibold text-white">Rôle :</span> Chef de département
-            </p>
-            <p>
-              <span className="font-semibold text-white">Ouvriers :</span>{" "}
-              {team.length}
-            </p>
-            <p>
-              <span className="font-semibold text-white">Cochés à l’appel :</span>{" "}
-              {checked.length}
-            </p>
-          </div>
-        </div>
+          
 
-        <div className="rounded-2xl border border-white/20 bg-white/10 p-4">
+        <div className="rounded-2xl border border-white/15 bg-white/5 p-4 shadow-lg shadow-black/20 backdrop-blur">
             <p className="text-sm text-white/70">Cochés à l’appel</p>
             <p className="mt-1 text-2xl font-bold">{checked.length}</p>
             <p
@@ -494,7 +662,78 @@ export default function ChefPage() {
           <WorkerScanner token={token} onClose={() => {}} />
         ) : null}
 
+        
+        {estChorale && (
         <section className="mb-8 rounded-2xl border border-white/20 bg-white/10 p-5">
+          <h2 className="text-lg font-bold">Chorale — Répertoire</h2>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <input className="rounded-xl border border-white/20 bg-white/5 px-3 py-2" placeholder="Titre du chant" value={nouveauChant.titre} onChange={(e) => setNouveauChant({ ...nouveauChant, titre: e.target.value })} />
+            <input className="rounded-xl border border-white/20 bg-white/5 px-3 py-2" placeholder="Artiste" value={nouveauChant.artiste} onChange={(e) => setNouveauChant({ ...nouveauChant, artiste: e.target.value })} />
+            <input className="rounded-xl border border-white/20 bg-white/5 px-3 py-2" placeholder="Tonalité" value={nouveauChant.tonalite} onChange={(e) => setNouveauChant({ ...nouveauChant, tonalite: e.target.value })} />
+            <input className="rounded-xl border border-white/20 bg-white/5 px-3 py-2" placeholder="Lien audio" value={nouveauChant.audioUrl} onChange={(e) => setNouveauChant({ ...nouveauChant, audioUrl: e.target.value })} />
+            <input className="rounded-xl border border-white/20 bg-white/5 px-3 py-2" placeholder="Lien paroles" value={nouveauChant.parolesUrl} onChange={(e) => setNouveauChant({ ...nouveauChant, parolesUrl: e.target.value })} />
+            <input className="rounded-xl border border-white/20 bg-white/5 px-3 py-2" placeholder="Intervenants" value={nouveauChant.intervenants} onChange={(e) => setNouveauChant({ ...nouveauChant, intervenants: e.target.value })} />
+          </div>
+          <select className="rounded-xl border border-white/20 bg-white/5 px-3 py-2" value={nouveauChant.activityId || ""} onChange={(e) => setNouveauChant({ ...nouveauChant, activityId: e.target.value })}>
+              <option value="">— Activité liée —</option>
+              {choraleActivities.map((a) => (
+                <option key={a.id} value={a.id}>{a.title}</option>
+              ))}
+            </select>
+          <button type="button" onClick={ajouterChant} className="mt-3 rounded-xl bg-amber-500 px-4 py-2 font-bold text-black">Ajouter le chant</button>
+          <div className="mt-4 space-y-2">
+            {choraleSongs.map((song) => (
+              <div key={song.id} className="rounded-xl border border-white/20 bg-white/5 p-3">
+                <p className="font-semibold">{song.titre}</p>
+                <p className="text-xs text-white/60">{song.activity_titre || "Sans activité"}</p>
+                <p className="text-sm text-white/70">{song.artiste || "—"} — {song.tonalite || "—"}</p>
+              </div>
+            ))}
+          </div>
+          <h3 className="mt-6 text-lg font-bold">Répétitions</h3>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <input className="rounded-xl border border-white/20 bg-white/5 px-3 py-2" placeholder="Titre" value={nouvelleRepetition.titre} onChange={(e) => setNouvelleRepetition({ ...nouvelleRepetition, titre: e.target.value })} />
+            <input className="rounded-xl border border-white/20 bg-white/5 px-3 py-2" placeholder="Date (AAAA-MM-JJ)" value={nouvelleRepetition.date} onChange={(e) => setNouvelleRepetition({ ...nouvelleRepetition, date: e.target.value })} />
+            <input className="rounded-xl border border-white/20 bg-white/5 px-3 py-2" placeholder="Heure" value={nouvelleRepetition.heure} onChange={(e) => setNouvelleRepetition({ ...nouvelleRepetition, heure: e.target.value })} />
+            <input className="rounded-xl border border-white/20 bg-white/5 px-3 py-2" placeholder="Lieu" value={nouvelleRepetition.lieu} onChange={(e) => setNouvelleRepetition({ ...nouvelleRepetition, lieu: e.target.value })} />
+          </div>
+          <button type="button" onClick={ajouterRepetition} className="mt-3 rounded-xl bg-amber-500 px-4 py-2 font-bold text-black">Ajouter la répétition</button>
+          <div className="mt-4 space-y-2">
+            {choraleRepetitions.map((rep) => (
+              <div key={rep.id} className="rounded-xl border border-white/20 bg-white/5 p-3">
+                <p className="font-semibold">{rep.titre}</p>
+                <p className="text-sm text-white/70">{rep.date} {rep.heure ? `à ${rep.heure}` : ""} — {rep.lieu || "—"}</p>
+              </div>
+            ))}
+          </div>
+          {estPrincipal && (
+            <div className="mt-6">
+              <h3 className="text-lg font-bold">Accès des membres</h3>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <input className="rounded-xl border border-white/20 bg-white/5 px-3 py-2" placeholder="ID de l'ouvrier" value={nouvelAcces.workerId} onChange={(e) => setNouvelAcces({ ...nouvelAcces, workerId: e.target.value })} />
+                <div className="flex items-center gap-4">
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={nouvelAcces.peutAnnoncer} onChange={(e) => setNouvelAcces({ ...nouvelAcces, peutAnnoncer: e.target.checked })} /> Annoncer</label>
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={nouvelAcces.peutRepertoire} onChange={(e) => setNouvelAcces({ ...nouvelAcces, peutRepertoire: e.target.checked })} /> Répertoire</label>
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={nouvelAcces.peutAppel} onChange={(e) => setNouvelAcces({ ...nouvelAcces, peutAppel: e.target.checked })} /> Appel</label>
+                </div>
+              </div>
+              <button type="button" onClick={accorderAcces} className="mt-3 rounded-xl bg-amber-500 px-4 py-2 font-bold text-black">Accorder l'accès</button>
+              <div className="mt-4 space-y-2">
+                {choraleAcces.map((a) => (
+                  <div key={a.id} className="rounded-xl border border-white/20 bg-white/5 p-3">
+                    <p className="font-semibold">{a.nom || `Ouvrier #${a.worker_id}`}</p>
+                    <p className="text-sm text-white/70">
+                      {a.peut_annoncer ? "Annoncer " : ""}{a.peut_repertoire ? "Répertoire " : ""}{a.peut_appel ? "Appel" : ""}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+        )}
+                {estPrincipal && (
+<section className="mb-8 rounded-2xl border border-white/20 bg-white/10 p-5">
           <h2 className="text-lg font-bold">Ajouter un ouvrier</h2>
           <p className="mt-1 text-sm text-white/70">
             Ajoute un ouvrier même s’il ne s’est pas encore inscrit. Il
@@ -529,12 +768,14 @@ export default function ChefPage() {
             Ajouter à la liste
           </button>
         </section>
+)}
 
         <section className="mb-8 rounded-2xl border border-white/20 bg-white/10 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-bold">Appel des ouvriers</h2>
 
-            <button
+            {estPrincipal && (
+<button
               type="button"
               onClick={exporterAppel}
               disabled={exporting || team.length === 0}
@@ -542,6 +783,7 @@ export default function ChefPage() {
             >
               {exporting ? "Export…" : "Exporter la fiche d’appel"}
             </button>
+)}
           </div>
 
           <p className="mt-1 text-sm text-white/70">
@@ -627,11 +869,17 @@ export default function ChefPage() {
                 </p>
                 <p className="mt-2 text-xs text-white/50">
                   {item.author} —{" "}
-                  {new Intl.DateTimeFormat("fr-FR", {
-                    timeZone: "Africa/Lubumbashi",
-                    dateStyle: "short",
-                    timeStyle: "short",
-                  }).format(new Date(Number(item.created_at)))}
+                  {(() => {
+                    const raw = (item as any).createdAt ?? (item as any).created_at;
+                    const d = new Date(/^\d+$/.test(String(raw)) ? Number(raw) : raw);
+                    return isNaN(d.getTime())
+                      ? "—"
+                      : new Intl.DateTimeFormat("fr-FR", {
+                          timeZone: "Africa/Lubumbashi",
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        }).format(d);
+                  })()}
                 </p>
               </div>
             ))}
@@ -644,7 +892,8 @@ export default function ChefPage() {
           </div>
         </section>
 
-        <section className="mb-8">
+        {estPrincipal && (
+<section className="mb-8">
           <h2 className="mb-3 text-lg font-bold">
             Comptes à valider ({pending.length})
           </h2>
@@ -653,7 +902,7 @@ export default function ChefPage() {
             {pending.map((worker) => (
               <div
                 key={worker.id}
-                className="rounded-2xl border border-white/20 bg-white/10 p-4"
+                className="rounded-2xl border border-white/15 bg-white/5 p-4 shadow-lg shadow-black/20 backdrop-blur"
               >
                 <p className="font-semibold">{worker.nom}</p>
                 <p className="mt-1 text-sm text-white/70">
@@ -688,6 +937,7 @@ export default function ChefPage() {
             ) : null}
           </div>
         </section>
+)}
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 
 export default function InscriptionPage() {
@@ -47,16 +48,10 @@ export default function InscriptionPage() {
   }
 
   const field = "w-full rounded-lg border p-3 text-gray-900";
-  const departments = [
-    "Accueil",
-    "Intercession",
-    "Louange",
-    "Medias",
-    "Protocole",
-    "Securite",
-    "Sante",
-    "Enseignement",
-  ];
+  const { data: activeDepartments = [] } = useQuery<{ id: number; name: string }[]>({
+    queryKey: ["/api/public/departments"],
+  });
+  const departments = activeDepartments.map((department) => department.name);
 
   return (
     <div className="min-h-screen bg-gray-950 p-6 text-white">

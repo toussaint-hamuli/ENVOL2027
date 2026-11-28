@@ -45,11 +45,11 @@ export async function seedIfEmpty(hash: (pw: string) => string) {
   await storage.setSettings(s);
 
   const heroSlides = [
-  "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114729/envol2027/hero/hero-nouveau-1.jpg",
-  "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114730/envol2027/hero/hero-nouveau-2.jpg",
-  "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114732/envol2027/hero/hero-nouveau-3.jpg",
-  "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114733/envol2027/hero/hero-nouveau-4.jpg",
-  "https://res.cloudinary.com/evc9ur0g/image/upload/v1795114734/envol2027/hero/hero-nouveau-5.jpg"
+  "images/hero1.webp",
+  "images/hero2.webp",
+  "images/hero3.webp",
+  "images/hero4.webp",
+  "images/hero5.webp"
 ];
   const existingSlides = await storage.listSlides();
   const existingSlideImages = new Set(existingSlides.map((slide) => slide.image));
@@ -77,7 +77,7 @@ export async function seedIfEmpty(hash: (pw: string) => string) {
   for (const a of ann) {
     const key = `${a.title}|${a.date}`;
     if (existingAnnouncementKeys.has(key)) continue;
-    await storage.createAnnouncement({ ...a, published: true });
+    await storage.createAnnouncement({ ...a, published: true, registrationOpen: false, isPaid: false, price: "0", paymentInstructions: "" });
   }
 
   const g = (...n: string[]) => JSON.stringify(n.map(IMG));
