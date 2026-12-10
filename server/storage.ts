@@ -508,14 +508,20 @@ export class DatabaseStorage {
       throw new Error("Département introuvable.");
     }
 
+    await rawRun(sql`
+      UPDATE worker_departments
+      SET role = ${role}, chief_position = ${chiefPosition}
+      WHERE worker_id = ${workerId} AND department_id = ${departmentId}
+    `);
+
     return rawRun(sql`
       INSERT INTO worker_departments
         (worker_id, department_id, role, chief_position)
-      VALUES (${workerId}, ${departmentId}, ${role}, ${chiefPosition})
-      ON CONFLICT (worker_id, department_id)
-      DO UPDATE SET
-        role = EXCLUDED.role,
-        chief_position = EXCLUDED.chief_position
+      SELECT ${workerId}::int, ${departmentId}::int, ${role}::text, ${chiefPosition}::text
+      WHERE NOT EXISTS (
+        SELECT 1 FROM worker_departments
+        WHERE worker_id = ${workerId} AND department_id = ${departmentId}
+      )
     `);
   }
 
