@@ -1,0 +1,16 @@
+{
+  "participants": [
+    {
+      "id": 1,
+      "nom": "Toussaint",
+      "postnom": "Hamuli",
+      "prenom": "Toussaint",
+      "quartier": "Mabanga",
+      "eglise": "Egd",
+      "telephone": "+243983838441",
+      "dedupe_key": "0294481566de57f63a53728eaa9c623ed792759d773d3499ba5d45945bd627f5",
+      "created_at": "1795615444340"
+    }
+  ],
+  "registrations": []
+}

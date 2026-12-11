@@ -89,6 +89,7 @@ export const announcements = pgTable("announcements", {
   description: text("description").notNull().default(""),
   image: text("image").notNull().default(""),
   published: boolean("published").notNull().default(true),
+  featured: boolean("featured").notNull().default(false),
   activityId: integer("activity_id").references(() => activities.id, {
     onDelete: "set null",
   }),

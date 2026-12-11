@@ -1,8 +1,6 @@
 import { storage } from "./storage";
 import type { SiteSettings } from "@shared/schema";
 
-const IMG = (n: string) => `images/${n}.webp`;
-
 export async function seedIfEmpty(hash: (pw: string) => string) {
   if ((await storage.countAdmins()) === 0) {
     await storage.createAdmin(process.env.ADMIN_USER || "admin", hash(process.env.ADMIN_PASSWORD || "Envol2027!"));
@@ -43,20 +41,4 @@ export async function seedIfEmpty(hash: (pw: string) => string) {
     suggestionGoal: 100,
   };
   await storage.setSettings(s);
-
-  // set relative dates
-  const offsets = [2, 5, 9, 20, 26, 30, 48, 52, 70, 96, 120, 150, 170, 200, 240, 300, 330, 360, 400, 450, 500, 560, 620, 700];
-const now = Date.now();
-  const approvedSuggestions = await storage.listSuggestions("approved");
-for (let i = 0; i < approvedSuggestions.length; i++) {
-  const sg = approvedSuggestions[i];
-  await storage.setCreatedAt(sg.id, now - offsets[i % offsets.length] * 3600 * 1000);
-}
-
-  for (const c of [
-    "Prévoir un atelier sur la gestion des émotions.",
-    "Faire venir un chantre connu de Kinshasa."
-  ]) {
-    await storage.createSuggestion(c, "Atelier");
-  }
 }

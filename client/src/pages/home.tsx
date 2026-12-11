@@ -15,6 +15,13 @@ function HeroSlider() {
   const s = data?.settings;
   const acts = useQuery<Activity[]>({ queryKey: ["/api/public/activities"] });
   const upcoming = Array.isArray(acts.data) ? acts.data.find((a) => a.upcoming) : undefined;
+  const anns = useQuery<Announcement[]>({ queryKey: ["/api/public/announcements"] });
+  const featured = Array.isArray(anns.data) ? anns.data.find((a) => (a as any).featured) : undefined;
+  const heroHref = featured && (featured as any).registrationOpen
+    ? `/participer-annonce/${featured.id}`
+    : upcoming
+    ? `/participer-activite/${upcoming.id}`
+    : null;
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   useEffect(() => {
@@ -39,10 +46,10 @@ function HeroSlider() {
       </div>
       <div className="mx-auto max-w-6xl px-4 sm:px-6 min-h-[560px] md:min-h-[640px] flex flex-col justify-end pb-16 md:pb-24 pt-24">
         <p className="inline-flex w-fit items-center gap-2 rounded-full bg-white/10 backdrop-blur px-3 py-1.5 text-xs sm:text-sm font-semibold">
-          <span className="h-2 w-2 rounded-full bg-jaune" /> {upcoming ? upcoming.date : `Entrée gratuite · ${s?.conferenceDates ?? ""}`}
+          <span className="h-2 w-2 rounded-full bg-jaune" /> {featured ? featured.date : upcoming ? upcoming.date : `Entrée gratuite · ${s?.conferenceDates ?? ""}`}
         </p>
         <h1 className="mt-4 text-[40px] leading-[1.05] sm:text-6xl md:text-7xl font-extrabold max-w-3xl" data-testid="text-hero-title">
-          {upcoming?.title ?? s?.editionTitle ?? "Conférence ENVOL 2027"}
+          {featured?.title ?? upcoming?.title ?? s?.editionTitle ?? "Conférence ENVOL 2027"}
         </h1>
         <p className="mt-3 text-xl sm:text-2xl font-semibold text-white/90">
           Jeunesse <span className="text-orange">·</span> Au Seuil de la Vie
@@ -53,8 +60,8 @@ function HeroSlider() {
             className="inline-flex items-center justify-center gap-2 rounded-full border border-white/40 bg-white/5 backdrop-blur px-6 h-12 font-semibold hover:bg-white/15">
             Découvrir JSV <ArrowRight className="h-4 w-4" />
           </Link>
-          {upcoming ? (
-  <Link href={`/participer-activite/${upcoming.id}`} data-testid="button-participer-hero"
+          {heroHref ? (
+  <Link href={heroHref} data-testid="button-participer-hero"
     className="inline-flex items-center justify-center gap-2 rounded-full bg-orange px-7 h-12 font-semibold text-white shadow-[0_6px_20px_-6px_rgba(255,107,0,0.7)] transition hover:brightness-110 active:scale-[0.98]">
     Participer
   </Link>

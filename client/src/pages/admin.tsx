@@ -451,6 +451,7 @@ const emptyAnn = {
   published: true,
   activityId: null,
   endDate: "",
+  featured: false,
   registrationOpen: false,
   isPaid: false,
   price: "",
@@ -735,6 +736,7 @@ function AnnouncementsAdmin() {
               <Field label="Date de fin (multi-jours)" hint="Laisse vide pour une activité d’un seul jour."><Input type="date" value={edit.endDate || ""} onChange={(e) => setEdit({ ...edit, endDate: e.target.value })} className="h-11 rounded-xl" data-testid="input-ann-end-date" /></Field>
               <Field label="Tag / catégorie" hint="Ex : Leadership, Formation, Louange"><Input value={edit.tag} onChange={(e) => setEdit({ ...edit, tag: e.target.value })} list="tags" className="h-11 rounded-xl" data-testid="input-ann-tag" />
                 <datalist id="tags">{["Formation", "Culte de jeunes", "Banquet", "Prière", "Évangélisation", "Retraite", "Conférence", "Action sociale", "Louange", "Sortie / excursion", "Réunion", "Autre"].map((x) => <option key={x} value={x} />)}</datalist></Field>
+              <label className="flex items-center gap-3"><Switch checked={!!edit.featured} onCheckedChange={(v) => setEdit({ ...edit, featured: v })} data-testid="switch-ann-featured" /><span className="text-sm font-semibold">Mettre en avant à l'accueil</span></label>
               <label className="flex items-center gap-3"><Switch checked={!!edit.registrationOpen} onCheckedChange={(v) => setEdit({ ...edit, registrationOpen: v })} data-testid="switch-ann-registration" /><span className="text-sm font-semibold">Inscription ouverte</span></label>
               <label className="flex items-center gap-3"><Switch checked={!!edit.isPaid} onCheckedChange={(v) => setEdit({ ...edit, isPaid: v })} data-testid="switch-ann-paid" /><span className="text-sm font-semibold">Activité payante</span></label>
               {edit.isPaid && <Field label="Prix"><Input value={edit.price || ""} onChange={(e) => setEdit({ ...edit, price: e.target.value })} placeholder="Ex : 5 000 FC" className="h-11 rounded-xl" data-testid="input-ann-price" /></Field>}
