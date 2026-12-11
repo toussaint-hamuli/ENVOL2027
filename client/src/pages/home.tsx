@@ -53,7 +53,14 @@ function HeroSlider() {
             className="inline-flex items-center justify-center gap-2 rounded-full border border-white/40 bg-white/5 backdrop-blur px-6 h-12 font-semibold hover:bg-white/15">
             Découvrir JSV <ArrowRight className="h-4 w-4" />
           </Link>
-          <ParticipateButton className="h-12 px-7" testId="button-participer-hero" />
+          {upcoming ? (
+  <Link href={`/participer-activite/${upcoming.id}`} data-testid="button-participer-hero"
+    className="inline-flex items-center justify-center gap-2 rounded-full bg-orange px-7 h-12 font-semibold text-white shadow-[0_6px_20px_-6px_rgba(255,107,0,0.7)] transition hover:brightness-110 active:scale-[0.98]">
+    Participer
+  </Link>
+) : (
+  <ParticipateButton className="h-12 px-7" testId="button-participer-hero" />
+)}
           <a
             href="#/ouvrier"
             data-testid="link-ouvrier-hero"
