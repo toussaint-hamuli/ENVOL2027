@@ -167,18 +167,23 @@ export default function EspaceOuvrier() {
     const token = localStorage.getItem("envol_ouvrier_token");
     if (!token) return;
     setJeton(token);
-    fetch("/api/ouvriers/profil", {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (r) => {
-        if (!r.ok) throw new Error();
-        const profil = await r.json();
-        setOuvrier(profil.ouvrier);
-        setAppartenances(profil.departements || []);
-        await chargerAnnonces(token);
-        await chargerMessages(token);
+          fetch("/api/ouvriers/profil", {
+        headers: { Authorization: `Bearer ${token}` },
       })
-      .catch(() => localStorage.removeItem("envol_ouvrier_token"));
+        .then(async (r) => {
+          if (r.status === 401) {
+            localStorage.removeItem("envol_ouvrier_token");
+            setJeton("");
+            return;
+          }
+          if (!r.ok) return;
+          const profil = await r.json();
+          setOuvrier(profil.ouvrier);
+          setAppartenances(profil.departements || []);
+          await chargerAnnonces(token);
+          await chargerMessages(token);
+        })
+        .catch(() => {});
   }, []);
 
   async function seConnecter(e: FormEvent) {
