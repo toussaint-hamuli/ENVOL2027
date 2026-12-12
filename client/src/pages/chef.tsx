@@ -284,7 +284,7 @@ export default function ChefPage() {
 
   async function chargerAnnonces(t: string) {
     try {
-      const response = await fetch("/api/worker/messages", {
+      const response = await fetch("/api/ouvriers/annonces", {
         headers: { Authorization: "Bearer " + t },
       });
 
@@ -303,13 +303,17 @@ export default function ChefPage() {
     setBusy(true);
 
     try {
-      const response = await fetch("/api/worker/messages", {
+      const response = await fetch("/api/ouvriers/annonces", {
         method: "POST",
         headers: {
           Authorization: "Bearer " + token,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(announcement),
+        body: JSON.stringify({
+          departmentId: (((chef?.departments || []).find((d: any) => String(d.chief_position || "").trim() !== "") || (chef?.departments || [])[0] || {}) as any).id,
+          title: announcement.title,
+          content: announcement.content,
+        }),
       });
 
       const data = await response.json();
