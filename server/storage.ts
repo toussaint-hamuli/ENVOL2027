@@ -240,13 +240,32 @@ export class DatabaseStorage {
   }
 
   async createAnnouncement(a: InsertAnnouncement) {
-    const [announcement] = await db.insert(announcements)
-      .values(a).returning();
+    const data: any = { ...a };
+    if (data.activityId === "" || data.activityId === null || data.activityId === undefined || Number.isNaN(Number(data.activityId))) {
+      data.activityId = null;
+    } else {
+      data.activityId = Number(data.activityId);
+    }
+    for (const k of ["published", "registrationOpen", "isPaid"]) {
+      if (data[k] === "" || data[k] === null || data[k] === undefined) delete data[k];
+    }
+    const [announcement] = await db.insert(announcements).values(data).returning();
     return announcement;
   }
 
   async updateAnnouncement(id: number, a: Partial<InsertAnnouncement>) {
-    const [announcement] = await db.update(announcements).set(a)
+    const data: any = { ...a };
+    if ("activityId" in data) {
+      if (data.activityId === "" || data.activityId === null || Number.isNaN(Number(data.activityId))) {
+        data.activityId = null;
+      } else {
+        data.activityId = Number(data.activityId);
+      }
+    }
+    for (const k of ["published", "registrationOpen", "isPaid"]) {
+      if (data[k] === "" || data[k] === null || data[k] === undefined) delete data[k];
+    }
+    const [announcement] = await db.update(announcements).set(data)
       .where(eq(announcements.id, id)).returning();
     return announcement;
   }
@@ -903,11 +922,13 @@ return db.select().from(participants)
       return { registration: existing, created: false };
     }
 
+    const cleanActivityId = activityId === "" || activityId === null || activityId === undefined || Number.isNaN(Number(activityId)) ? null : Number(activityId);
+    const cleanAnnouncementId = announcementId === "" || announcementId === null || announcementId === undefined || Number.isNaN(Number(announcementId)) ? null : Number(announcementId);
     const [registration] = await db.insert(registrations)
       .values({
-        participantId,
-        activityId,
-        announcementId,
+        participantId: Number(participantId),
+        activityId: cleanActivityId,
+        announcementId: cleanAnnouncementId,
         ticketCode: `ENV-${crypto.randomBytes(4).toString("hex").toUpperCase()}`,
         qrToken: crypto.randomBytes(16).toString("hex"),
         status: "valid",
