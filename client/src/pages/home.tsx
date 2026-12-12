@@ -17,11 +17,7 @@ function HeroSlider() {
   const upcoming = Array.isArray(acts.data) ? acts.data.find((a) => a.upcoming) : undefined;
   const anns = useQuery<Announcement[]>({ queryKey: ["/api/public/announcements"] });
   const featured = Array.isArray(anns.data) ? anns.data.find((a) => (a as any).featured) : undefined;
-  const heroHref = featured && (featured as any).registrationOpen
-    ? `/participer-annonce/${featured.id}`
-    : upcoming
-    ? `/participer-activite/${upcoming.id}`
-    : null;
+  const heroHref = "/participer";
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   useEffect(() => {
