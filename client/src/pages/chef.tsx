@@ -60,16 +60,33 @@ export default function ChefPage() {
   }, [checked]);
 
   useEffect(() => {
-    const t = localStorage.getItem("envol_chef_token");
+        const t = localStorage.getItem("envol_chef_token") || localStorage.getItem("envol_ouvrier_token");
     if (!t) return;
     setToken(t);
-    try {
-      const u = JSON.parse(localStorage.getItem("envol_chef_user") || "null");
-      if (u) setChef(u);
-    } catch {}
     setPhoto(localStorage.getItem("envol_chef_photo") || "");
     (async () => {
       try {
+        let utilisateur: any = null;
+        try {
+          utilisateur = JSON.parse(localStorage.getItem("envol_chef_user") || "null");
+        } catch {}
+        if (!utilisateur) {
+          const profil = await fetch("/api/ouvriers/profil", {
+            headers: { Authorization: "Bearer " + t },
+          });
+          if (profil.ok) {
+            const p = await profil.json();
+            const deps = p.departements || [];
+            utilisateur = {
+              id: p.ouvrier?.id,
+              nom: p.ouvrier?.nom,
+              departement: deps[0]?.name || "",
+              departments: deps,
+            };
+            localStorage.setItem("envol_chef_user", JSON.stringify(utilisateur));
+          }
+        }
+        if (utilisateur) setChef(utilisateur);
         await charger(t);
         await chargerAnnonces(t);
       } catch {

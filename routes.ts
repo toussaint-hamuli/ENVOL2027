@@ -452,6 +452,12 @@ export async function registerRoutes(
         id: worker.id,
         nom: worker.nom,
         departements: departments.map((d) => d.name),
+        roles: departments.map((d) => ({
+          name: d.name,
+          role: d.role,
+          chiefPosition: d.chiefPosition,
+        })),
+        isChef: departments.some((d) => d.role === "responsable"),
       },
     });
   });
@@ -1293,6 +1299,12 @@ export async function registerRoutes(
         id: worker.id,
         nom: worker.nom,
         departements: departments.map((d) => d.name),
+        roles: departments.map((d) => ({
+          name: d.name,
+          role: d.role,
+          chiefPosition: d.chiefPosition,
+        })),
+        isChef: departments.some((d) => d.role === "responsable"),
       },
     });
   });
