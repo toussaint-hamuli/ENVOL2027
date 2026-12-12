@@ -205,7 +205,20 @@ function TicketForm() {
   });
 
   const activity = Array.isArray(activities.data)
-    ? activities.data.find((a: any) => a.upcoming) || activities.data[0]
+    ? activities.data.find((a: any) => a.upcoming)
+    : null;
+
+  const announcements = useQuery({
+    queryKey: ["/api/public/announcements"],
+    queryFn: async () => {
+      const res = await apiRequest("GET", "/api/public/announcements");
+      return res.json();
+    },
+  });
+
+  const featuredAnnouncement = Array.isArray(announcements.data)
+    ? announcements.data.find((a: any) => a.featured && a.registrationOpen) ||
+      announcements.data.find((a: any) => a.registrationOpen)
     : null;
 
   const ticket = useQuery({
@@ -222,10 +235,13 @@ function TicketForm() {
 
   const m = useMutation({
     mutationFn: (v: any) =>
-      apiRequest("POST", "/api/public/participants", {
-        ...v,
-        activityId: activity?.id,
-      }),
+      apiRequest("POST", "/api/public/participants",
+        activity
+          ? { ...v, activityId: activity.id }
+          : featuredAnnouncement
+          ? { ...v, announcementId: featuredAnnouncement.id }
+          : { ...v }
+      ),
     onSuccess: async (res) => {
       const data = await res.json();
       setTicketCode(data.ticketCode);

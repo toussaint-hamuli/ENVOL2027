@@ -922,8 +922,8 @@ return db.select().from(participants)
       return { registration: existing, created: false };
     }
 
-    const cleanActivityId = activityId === "" || activityId === null || activityId === undefined || Number.isNaN(Number(activityId)) ? null : Number(activityId);
-    const cleanAnnouncementId = announcementId === "" || announcementId === null || announcementId === undefined || Number.isNaN(Number(announcementId)) ? null : Number(announcementId);
+    const cleanActivityId = (activityId as any) === "" || activityId === null || activityId === undefined || Number.isNaN(Number(activityId)) ? null : Number(activityId);
+    const cleanAnnouncementId = (announcementId as any) === "" || announcementId === null || announcementId === undefined || Number.isNaN(Number(announcementId)) ? null : Number(announcementId);
     const [registration] = await db.insert(registrations)
       .values({
         participantId: Number(participantId),
