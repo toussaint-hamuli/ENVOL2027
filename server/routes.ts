@@ -1600,9 +1600,28 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
 
   // ---------- Liste et Excel des présences ----------
 
+  function requireAttendanceAuth(req: Request, res: Response, next: NextFunction) {
+    const h = req.headers.authorization || "";
+    const token = h.startsWith("Bearer ") ? h.slice(7) : (typeof req.query.token === "string" ? req.query.token : "");
+    const admin = token ? sessions.get(token) : undefined;
+    if (admin && admin.exp >= Date.now()) {
+      (req as any).admin = admin;
+      (req as any).worker = { id: 0, nom: (admin as any).username || "Admin", departments: [] };
+      return next();
+    }
+    const ws = token ? workerSessions.get(token) : undefined;
+    if (!ws || ws.exp < Date.now()) {
+      if (token) workerSessions.delete(token);
+      return res.status(401).json({ message: "Session expirée. Reconnecte-toi." });
+    }
+    (req as any).worker = { id: ws.workerId, nom: ws.nom, departments: ws.departments ?? [] };
+    next();
+  }
+
   async function requireAttendanceAccess(
       req: Request, res: Response, next: NextFunction
     ) {
+    if ((req as any).admin) return next();
     const worker = (req as any).worker;
     if (!await storage.canReadAttendance(worker.id)) {
       return res.status(403).json({
@@ -1622,7 +1641,7 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
 
   app.get(
     "/api/worker/attendance/activities",
-    requireWorker,
+    requireAttendanceAuth,
     requireAttendanceAccess,
     async (req, res) => {
       const activities = await storage.listActivitiesWithRegistrations();
@@ -1637,7 +1656,7 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
 
   app.get(
     "/api/worker/attendance",
-    requireWorker,
+    requireAttendanceAuth,
     requireAttendanceAccess,
     async (req, res) => {
       const activityId = Number(req.query.activityId);
@@ -1673,7 +1692,7 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
 
   app.get(
     "/api/worker/attendance/export",
-    requireWorker,
+    requireAttendanceAuth,
     requireAttendanceAccess,
     async (req, res, next) => {
       try {

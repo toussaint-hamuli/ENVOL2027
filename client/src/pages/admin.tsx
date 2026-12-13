@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { EagleMark } from "@/components/Logo";
 import { apiRequest, queryClient, setAuthToken, API_BASE, getAuthToken } from "@/lib/queryClient";
+import AdminAttendance from "@/components/AdminAttendance";
 import { img, compressImage, dateBadge, longDate, relTime, waLink, ext } from "@/lib/site";
 import { DEPARTEMENTS, ACT_CATS } from "@shared/constants";
 import type { Announcement, Activity, Publication, Suggestion, Worker, Contribution, Slide, SiteSettings, TeamMember } from "@shared/schema";
@@ -132,7 +133,7 @@ function Dashboard({ go }: { go: (s: SectionId) => void }) {
     { k: "contributions", label: "Contributions", v: data?.contributions, icon: HandHeart, s: "contributions" as SectionId, tone: "bg-jaune text-nuit" },
     { k: "workersConfirmed", label: "Ouvriers confirmés", v: data?.workersConfirmed, icon: Users, s: "ouvriers" as SectionId, tone: "bg-emerald-600 text-white" },
     { k: "workersPending", label: "Ouvriers en attente", v: data?.workersPending, icon: Users, s: "ouvriers" as SectionId, tone: "bg-amber-500 text-white" },
-    { k: "attendance", label: "Présences enregistrées", v: data?.attendance, icon: ScanLine, s: "activites" as SectionId, tone: "bg-sky-600 text-white" },
+    { k: "attendance", label: "Présences enregistrées", v: data?.attendance, icon: ScanLine, s: "presences" as SectionId, tone: "bg-sky-600 text-white" },
     { k: "announcements", label: "Annonces", v: data?.announcements, icon: Megaphone, s: "annonces" as SectionId, tone: "bg-nuit text-jaune" },
     { k: "pending", label: "Suggestions en attente", v: data?.suggestionsPending, icon: MessageSquareText, s: "suggestions" as SectionId, tone: "bg-[#E8F0FF] text-nuit" },
   ];
@@ -1083,8 +1084,9 @@ function ContributionsAdmin() {
 }
 
 // ---------- Shell ----------
-type SectionId = "dashboard" | "slider" | "presentation" | "annonces" | "activites" | "suggestions" | "ouvriers" | "departements" | "contributions" | "apropos" | "parametres" | "publications";
+type SectionId = "dashboard" | "slider" | "presentation" | "annonces" | "activites" | "presences" | "suggestions" | "ouvriers" | "departements" | "contributions" | "apropos" | "parametres" | "publications";
 const SECTIONS: { id: SectionId; label: string; icon: any }[] = [
+  { id: "presences", label: "Présences", icon: ScanLine },
   { id: "departements", label: "Départements", icon: Users },
   { id: "dashboard", label: "Tableau de bord", icon: LayoutDashboard },
   { id: "slider", label: "Slider accueil", icon: Images },
@@ -1171,6 +1173,7 @@ export default function AdminPage() {
           {sec === "publications" && <PublicationsAdmin />}
           {sec === "annonces" && <AnnouncementsAdmin />}
           {sec === "activites" && <ActivitiesAdmin />}
+          {sec === "presences" && <AdminAttendance />}
           {sec === "suggestions" && <SuggestionsAdmin />}
           {sec === "ouvriers" && <WorkersAdmin />}
           {sec === "departements" && <DepartmentsAdmin />}
