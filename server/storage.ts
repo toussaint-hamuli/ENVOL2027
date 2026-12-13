@@ -955,7 +955,10 @@ return db.select().from(participants)
       SELECT w.id
       FROM workers w
       WHERE w.id = ${workerId}
-        AND w.account_enabled = true
+        AND (
+          w.account_enabled = true
+          OR lower(trim(w.statut)) IN ('confirme', 'confirmé', 'actif')
+        )
         AND (
           lower(trim(w.departement)) = 'protocole'
           OR EXISTS (
