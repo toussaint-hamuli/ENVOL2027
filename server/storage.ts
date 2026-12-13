@@ -284,6 +284,17 @@ export class DatabaseStorage {
       .orderBy(desc(activities.upcoming), desc(activities.date));
   }
 
+  async listActivitiesWithRegistrations(): Promise<Activity[]> {
+    const rows = await raw(sql`
+      SELECT a.* FROM activities a
+      WHERE EXISTS (
+        SELECT 1 FROM registrations r WHERE r.activity_id = a.id
+      )
+      ORDER BY a.id DESC
+    `);
+    return rows as Activity[];
+  }
+
   async createActivity(a: InsertActivity) {
     const [activity] = await db.insert(activities)
       .values(a).returning();

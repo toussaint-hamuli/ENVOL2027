@@ -1625,7 +1625,7 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
     requireWorker,
     requireAttendanceAccess,
     async (req, res) => {
-      const activities = await storage.listActivities(true);
+      const activities = await storage.listActivitiesWithRegistrations();
       res.json(activities.map((a) => ({
         id: a.id,
         title: a.title,
