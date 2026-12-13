@@ -1642,13 +1642,13 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
     async (req, res) => {
       const activityId = Number(req.query.activityId);
 
-      if (!Number.isSafeInteger(activityId) || activityId <= 0) {
+      if (!Number.isSafeInteger(activityId) || activityId === 0) {
         return res.status(400).json({
           message: "Choisis une activité.",
         });
       }
 
-      const activity = (await storage.listActivities(true)).find((a) => a.id === activityId);
+      const activity = (await storage.listActivitiesWithRegistrations()).find((a) => a.id === activityId);
 
       if (!activity) {
         return res.status(404).json({
@@ -1679,13 +1679,13 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
       try {
         const activityId = Number(req.query.activityId);
 
-        if (!Number.isSafeInteger(activityId) || activityId <= 0) {
+        if (!Number.isSafeInteger(activityId) || activityId === 0) {
           return res.status(400).json({
             message: "Choisis une activité.",
           });
         }
 
-        const activity = (await storage.listActivities(true)).find((a) => a.id === activityId);
+        const activity = (await storage.listActivitiesWithRegistrations()).find((a) => a.id === activityId);
 
         if (!activity) {
           return res.status(404).json({

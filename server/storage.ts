@@ -286,11 +286,16 @@ export class DatabaseStorage {
 
   async listActivitiesWithRegistrations(): Promise<Activity[]> {
     const rows = await raw(sql`
-      SELECT a.* FROM activities a
+      SELECT a.id, a.title, a.date, a.lieu FROM activities a
       WHERE EXISTS (
         SELECT 1 FROM registrations r WHERE r.activity_id = a.id
       )
-      ORDER BY a.id DESC
+      UNION ALL
+      SELECT -an.id AS id, an.title, an.date, an.lieu FROM announcements an
+      WHERE EXISTS (
+        SELECT 1 FROM registrations r WHERE r.announcement_id = an.id
+      )
+      ORDER BY id DESC
     `);
     return rows as Activity[];
   }
@@ -975,6 +980,35 @@ return db.select().from(participants)
   }
 
   async listActivityAttendance(activityId: number): Promise<any[]> {
+    if (activityId < 0) {
+      const announcementId = -activityId;
+      return raw(sql`
+        SELECT
+          at.id AS "attendanceId",
+          r.ticket_code AS "ticketCode",
+          p.nom,
+          p.postnom,
+          p.prenom,
+          p.telephone,
+          p.quartier,
+          p.eglise,
+          an.id AS "activityId",
+          an.title AS "activityTitle",
+          an.date AS "activityDate",
+          an.lieu AS "activityLieu",
+          at.scanned_at AS "scannedAt",
+          at.day_number AS "dayNumber",
+          at.device_id AS "deviceId",
+          COALESCE(w.nom, 'Non renseigné') AS "scannedBy"
+        FROM attendance at
+        INNER JOIN registrations r ON r.id = at.registration_id
+        INNER JOIN participants p ON p.id = r.participant_id
+        INNER JOIN announcements an ON an.id = r.announcement_id
+        LEFT JOIN workers w ON at.source = ('worker:' || w.id::text)
+        WHERE an.id = ${announcementId}
+        ORDER BY at.scanned_at DESC, at.id DESC
+      `);
+    }
     return raw(sql`
       SELECT
         at.id AS "attendanceId",
