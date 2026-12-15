@@ -635,7 +635,7 @@ function PublicationsAdmin() {
       </Panel>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl">
           <DialogHeader>
             <DialogTitle>{editing ? "Modifier la publication" : "Nouvelle publication"}</DialogTitle>
           </DialogHeader>

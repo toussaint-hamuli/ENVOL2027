@@ -16,6 +16,16 @@ export default function AdminAttendance() {
   const [error, setError] = useState("");
   const token = getAuthToken();
 
+  const [showForm, setShowForm] = useState(false);
+  const [nom, setNom] = useState("");
+  const [postnom, setPostnom] = useState("");
+  const [prenom, setPrenom] = useState("");
+  const [eglise, setEglise] = useState("");
+  const [quartier, setQuartier] = useState("");
+  const [telephone, setTelephone] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState("");
+
   useEffect(() => {
     fetch(`${API_BASE}/api/worker/attendance/activities`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -28,6 +38,7 @@ export default function AdminAttendance() {
   async function load(id: string) {
     setSelected(id);
     setDay("");
+    setShowForm(false);
     if (!id) {
       setRows([]);
       return;
@@ -46,6 +57,46 @@ export default function AdminAttendance() {
       setError("Impossible de charger les présences.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function ajouter() {
+    setAddError("");
+    const nomsFournis = [nom, postnom, prenom].filter((v) => v.trim().length > 0).length;
+    if (nomsFournis < 2) {
+      setAddError("Indique au moins deux noms (nom, postnom ou prénom).");
+      return;
+    }
+    setAdding(true);
+    try {
+      const r = await fetch(`${API_BASE}/api/worker/attendance/manual`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          eventId: Number(selected),
+          nom,
+          postnom,
+          prenom,
+          eglise,
+          quartier,
+          telephone,
+        }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setAddError(data.message || "Ajout impossible.");
+        return;
+      }
+      setNom(""); setPostnom(""); setPrenom(""); setEglise(""); setQuartier(""); setTelephone("");
+      setShowForm(false);
+      await load(selected);
+    } catch {
+      setAddError("Ajout impossible.");
+    } finally {
+      setAdding(false);
     }
   }
 
@@ -112,6 +163,35 @@ export default function AdminAttendance() {
               Exporter Excel
             </a>
           )}
+
+          <button
+            onClick={() => setShowForm((v) => !v)}
+            className="inline-flex items-center gap-2 rounded-xl bg-nuit px-4 h-10 text-sm font-semibold text-white"
+          >
+            + Ajouter une personne
+          </button>
+        </div>
+      )}
+
+      {showForm && (
+        <div className="rounded-xl border border-border p-4 space-y-3 bg-white">
+          <p className="text-sm font-semibold">Ajouter une personne présente</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <input value={nom} onChange={(e) => setNom(e.target.value)} placeholder="Nom" className="rounded-xl border border-border px-3 h-11 text-sm" />
+            <input value={postnom} onChange={(e) => setPostnom(e.target.value)} placeholder="Postnom" className="rounded-xl border border-border px-3 h-11 text-sm" />
+            <input value={prenom} onChange={(e) => setPrenom(e.target.value)} placeholder="Prénom" className="rounded-xl border border-border px-3 h-11 text-sm" />
+            <input value={eglise} onChange={(e) => setEglise(e.target.value)} placeholder="Église" className="rounded-xl border border-border px-3 h-11 text-sm" />
+            <input value={quartier} onChange={(e) => setQuartier(e.target.value)} placeholder="Quartier" className="rounded-xl border border-border px-3 h-11 text-sm" />
+            <input value={telephone} onChange={(e) => setTelephone(e.target.value)} placeholder="Téléphone (facultatif)" className="rounded-xl border border-border px-3 h-11 text-sm sm:col-span-2" />
+          </div>
+          {addError && <p className="text-sm text-red-600">{addError}</p>}
+          <button
+            onClick={ajouter}
+            disabled={adding}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 h-10 text-sm font-semibold text-white disabled:opacity-60"
+          >
+            {adding ? "Ajout…" : "Enregistrer la présence"}
+          </button>
         </div>
       )}
 

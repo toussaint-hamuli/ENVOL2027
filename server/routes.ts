@@ -1724,6 +1724,74 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
     }
   );
 
+  app.post(
+    "/api/worker/attendance/manual",
+    requireAttendanceAuth,
+    requireAttendanceAccess,
+    async (req, res) => {
+      try {
+        const eventId = Number(req.body?.eventId);
+        if (!Number.isSafeInteger(eventId) || eventId === 0) {
+          return res.status(400).json({ message: "Choisis un événement." });
+        }
+
+        const nom = String(req.body?.nom || "").trim();
+        const postnom = String(req.body?.postnom || "").trim();
+        const prenom = String(req.body?.prenom || "").trim();
+        const eglise = String(req.body?.eglise || "").trim();
+        const quartier = String(req.body?.quartier || "").trim();
+        let telephone = String(req.body?.telephone || "").trim();
+
+        const nomsFournis = [nom, postnom, prenom].filter((v) => v.length > 0).length;
+        if (nomsFournis < 2) {
+          return res.status(400).json({ message: "Indique au moins deux noms (nom, postnom ou prénom)." });
+        }
+
+        if (!telephone) {
+          telephone = "MANUEL-" + Date.now() + "-" + Math.floor(Math.random() * 100000);
+        }
+
+        const { participant } = await storage.createParticipant({
+          nom,
+          postnom,
+          prenom,
+          quartier: quartier || "Non renseigné",
+          eglise,
+          telephone,
+        });
+
+        const target = eventId < 0
+          ? { announcementId: -eventId }
+          : { activityId: eventId };
+
+        const { registration } = await storage.createRegistration(participant.id, target);
+
+        const worker = (req as any).worker;
+        const deviceId = "manuel-" + (worker?.id ?? 0);
+        const syncId = "manuel-" + registration.id + "-" + Date.now();
+
+        try {
+          await storage.recordScan({
+            ticketCode: registration.ticketCode,
+            deviceId,
+            syncId,
+            source: "worker:" + (worker?.id ?? 0),
+          });
+        } catch {
+          /* présence non bloquante */
+        }
+
+        return res.status(201).json({
+          ok: true,
+          ticketCode: registration.ticketCode,
+          participant: { nom, postnom, prenom },
+        });
+      } catch (error: any) {
+        return res.status(400).json({ message: error?.message || "Ajout impossible." });
+      }
+    }
+  );
+
   app.get(
     "/api/worker/attendance/export",
     requireAttendanceAuth,
