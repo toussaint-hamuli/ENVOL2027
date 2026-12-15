@@ -171,8 +171,8 @@ const ticketResolver = makeResolver({
 });
 
 function TicketForm() {
-  const [ticketCode, setTicketCode] = useState("");
-  const [billetLocal, setBilletLocal] = useState<any>(null);
+  const [ticketCode, setTicketCode] = useState<string>(() => localStorage.getItem("envol2027_ticket") || "");
+  const [billetLocal, setBilletLocal] = useState<any>(() => { try { const s = localStorage.getItem("envol2027_ticket_data"); return s ? JSON.parse(s) : null; } catch { return null; } });
   const ticketRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -254,16 +254,39 @@ function TicketForm() {
     },
   });
 
-  const downloadTicket = async () => {
+    const downloadTicket = async () => {
     if (!ticketRef.current) return;
+
     const canvas = await html2canvas(ticketRef.current, {
       backgroundColor: "#0A1931",
       scale: 2,
     });
-    const link = document.createElement("a");
-    link.download = `ENVOL2027-${ticketCode}.png`;
-    link.href = canvas.toDataURL("image/png");
-    link.click();
+
+    canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      const filename = `ENVOL2027-${ticketCode}.png`;
+      const file = new File([blob], filename, { type: "image/png" });
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: "Mon billet ENVOL 2027" });
+          return;
+        } catch {}
+      }
+
+      const url = URL.createObjectURL(blob);
+
+      if (/iPad|iPhone|iPod/.test(navigator.userAgent)) {
+        window.open(url, "_blank");
+        return;
+      }
+
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }, "image/png");
   };
 
   if (ticketCode) {
