@@ -1518,6 +1518,22 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
       return res.status(409).json({ result: "wrong_event", message: "Ce billet ne correspond pas à l’événement sélectionné.", ticket: { ...ticket, qrToken: undefined } });
     }
 
+    const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Lubumbashi" });
+    const scanTime = new Date(`${todayStr}T00:00:00Z`);
+    const startDate = (ticket as any).announcementStartDate
+      ? new Date(`${(ticket as any).announcementStartDate}T00:00:00Z`)
+      : null;
+    const endDate = (ticket as any).announcementEndDate
+      ? new Date(`${(ticket as any).announcementEndDate}T00:00:00Z`)
+      : null;
+
+    if (startDate && scanTime < startDate) {
+      return res.status(409).json({ result: "not_started", message: "Cette activité n'a pas encore commencé." });
+    }
+    if (startDate && endDate && scanTime > endDate) {
+      return res.status(409).json({ result: "event_closed", message: "Cette activité est déjà terminée. Le scan n'est plus possible." });
+    }
+
     const { qrToken, ...details } = ticket;
 
     return res.json({ result: ticket.status === "valid" ? "valid" : "cancelled", ticket: details });
@@ -1580,6 +1596,20 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
         syncId,
         source: "worker:" + worker.id,
       });
+
+      if (saved.result === "event_closed") {
+        return res.status(400).json({
+          result: "event_closed",
+          message: "Cette activité est déjà terminée. Le scan n'est plus possible.",
+        });
+      }
+
+      if (saved.result === "not_started") {
+        return res.status(400).json({
+          result: "not_started",
+          message: "Cette activité n'a pas encore commencé.",
+        });
+      }
 
       const { qrToken, ...details } = saved.ticket || {};
 
@@ -1675,7 +1705,10 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
         });
       }
 
-      const rows = await storage.listActivityAttendance(activityId);
+      const dayRaw = Number(req.query.day);
+      const day = Number.isSafeInteger(dayRaw) && dayRaw > 0 ? dayRaw : undefined;
+
+      const rows = await storage.listActivityAttendance(activityId, day);
       res.setHeader("Cache-Control", "no-store");
       return res.json({
         activity: {
@@ -1684,6 +1717,7 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
           date: activity.date,
           lieu: activity.lieu,
         },
+        day: day || null,
         total: rows.length,
         rows,
       });
@@ -1712,7 +1746,10 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
           });
         }
 
-        const rows = await storage.listActivityAttendance(activityId);
+        const dayRaw = Number(req.query.day);
+        const day = Number.isSafeInteger(dayRaw) && dayRaw > 0 ? dayRaw : undefined;
+
+        const rows = await storage.listActivityAttendance(activityId, day);
         const worker = (req as any).worker;
         const generatedAt = Date.now();
 
@@ -1740,7 +1777,7 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
           "ÉGLISE GLOIRE DE DIEU",
           "ENVOL 2027 — Prendre son envol",
           "FICHE DE PRÉSENCE",
-          "Activité : " + activity.title,
+          "Activité : " + activity.title + (day ? " — Jour " + day : ""),
           "Date de l'activité : " + (activity.date || "Non renseignée")
             + " — Lieu : " + (activity.lieu || "Non renseigné"),
           "Export : " + attendanceDate(generatedAt)
@@ -1839,7 +1876,7 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
         );
         res.setHeader(
           "Content-Disposition",
-          'attachment; filename="presences-activite-' + activityId + '.xlsx"'
+          'attachment; filename="presences-activite-' + activityId + (day ? '-jour-' + day : '') + '.xlsx"'
         );
         await wb.xlsx.write(res);
         res.end();

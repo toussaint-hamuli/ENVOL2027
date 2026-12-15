@@ -979,7 +979,7 @@ return db.select().from(participants)
     return rows.length > 0;
   }
 
-  async listActivityAttendance(activityId: number): Promise<any[]> {
+  async listActivityAttendance(activityId: number, day?: number): Promise<any[]> {
     if (activityId < 0) {
       const announcementId = -activityId;
       return raw(sql`
@@ -1006,6 +1006,7 @@ return db.select().from(participants)
         INNER JOIN announcements an ON an.id = r.announcement_id
         LEFT JOIN workers w ON at.source = ('worker:' || w.id::text)
         WHERE an.id = ${announcementId}
+          ${day && day > 0 ? sql`AND at.day_number = ${day}` : sql``}
         ORDER BY at.scanned_at DESC, at.id DESC
       `);
     }
@@ -1163,23 +1164,31 @@ return db.select().from(participants)
       const scanTime = new Date(`${scanDate}T00:00:00Z`);
 
       let dayNumber = 1;
-      if (startDate && endDate && scanTime >= startDate && scanTime <= endDate) {
-        dayNumber = Math.floor((scanTime.getTime() - startDate.getTime()) / 86400000) + 1;
+      if (startDate) {
+        if (scanTime < startDate) {
+          result = "not_started";
+        } else if (endDate && scanTime > endDate) {
+          result = "event_closed";
+        } else {
+          dayNumber = Math.floor((scanTime.getTime() - startDate.getTime()) / 86400000) + 1;
+        }
       }
 
-      const inserted = await db.insert(attendance)
-        .values({
-          registrationId,
-          scannedAt,
-          deviceId: input.deviceId,
-          syncId: input.syncId,
-          source,
-          dayNumber,
-        })
-        .onConflictDoNothing()
-        .returning();
+      if (result === "valid") {
+        const inserted = await db.insert(attendance)
+          .values({
+            registrationId,
+            scannedAt,
+            deviceId: input.deviceId,
+            syncId: input.syncId,
+            source,
+            dayNumber,
+          })
+          .onConflictDoNothing()
+          .returning();
 
-      result = inserted.length > 0 ? "valid" : "already_scanned";
+        result = inserted.length > 0 ? "valid" : "already_scanned";
+      }
     }
 
     if (registrationId !== null) {
