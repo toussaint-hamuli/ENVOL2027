@@ -262,30 +262,18 @@ function TicketForm() {
       scale: 2,
     });
 
-    canvas.toBlob(async (blob) => {
+    canvas.toBlob((blob) => {
       if (!blob) return;
       const filename = `ENVOL2027-${ticketCode}.png`;
-      const file = new File([blob], filename, { type: "image/png" });
-
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file], title: "Mon billet ENVOL 2027" });
-          return;
-        } catch {}
-      }
-
       const url = URL.createObjectURL(blob);
-
-      if (/iPad|iPhone|iPod/.test(navigator.userAgent)) {
-        window.open(url, "_blank");
-        return;
-      }
 
       const a = document.createElement("a");
       a.href = url;
       a.download = filename;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
     }, "image/png");
   };
 

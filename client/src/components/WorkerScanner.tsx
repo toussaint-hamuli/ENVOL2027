@@ -14,6 +14,13 @@ const button = {
   cursor: "pointer",
 } as const;
 
+const manualInput = {
+  padding: 10,
+  borderRadius: 10,
+  border: "1px solid #cbd5e1",
+  fontSize: 15,
+} as const;
+
 export default function WorkerScanner({
   token,
   onClose,
@@ -53,6 +60,15 @@ export default function WorkerScanner({
   const [attendanceLoading, setAttendanceLoading] = useState(false);
   const [attendanceMessage, setAttendanceMessage] = useState("");
   const [attendanceExporting, setAttendanceExporting] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualNom, setManualNom] = useState("");
+  const [manualPostnom, setManualPostnom] = useState("");
+  const [manualPrenom, setManualPrenom] = useState("");
+  const [manualEglise, setManualEglise] = useState("");
+  const [manualQuartier, setManualQuartier] = useState("");
+  const [manualTelephone, setManualTelephone] = useState("");
+  const [manualSaving, setManualSaving] = useState(false);
+  const [manualMessage, setManualMessage] = useState("");
 
   const [scanEventType, setScanEventType] = useState("");
   const [scanEventId, setScanEventId] = useState("");
@@ -84,6 +100,43 @@ export default function WorkerScanner({
       throw new Error(data.message || "Opération impossible.");
     }
     return data;
+  }
+
+  async function addManual() {
+    setManualMessage("");
+    if (!attendanceActivityId) {
+      setManualMessage("Choisis d’abord une activité.");
+      return;
+    }
+    const noms = [manualNom, manualPostnom, manualPrenom].filter((v) => v.trim().length > 0).length;
+    if (noms < 2) {
+      setManualMessage("Indique au moins deux noms.");
+      return;
+    }
+    setManualSaving(true);
+    try {
+      await api("/api/worker/attendance/manual", {
+        eventId: Number(attendanceActivityId),
+        nom: manualNom,
+        postnom: manualPostnom,
+        prenom: manualPrenom,
+        eglise: manualEglise,
+        quartier: manualQuartier,
+        telephone: manualTelephone,
+      });
+      setManualNom("");
+      setManualPostnom("");
+      setManualPrenom("");
+      setManualEglise("");
+      setManualQuartier("");
+      setManualTelephone("");
+      setManualMessage("Présence enregistrée.");
+      await loadAttendance();
+    } catch (error) {
+      setManualMessage(error instanceof Error ? error.message : "Ajout impossible.");
+    } finally {
+      setManualSaving(false);
+    }
   }
 
   async function lookup(value: string) {
@@ -531,7 +584,58 @@ export default function WorkerScanner({
             >
               {attendanceExporting ? "Export…" : "Exporter Excel"}
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setManualOpen((v) => !v);
+                setManualMessage("");
+              }}
+              style={{
+                padding: 10,
+                borderRadius: 10,
+                border: "none",
+                background: "#ea580c",
+                color: "#fff",
+                fontWeight: 700,
+              }}
+            >
+              + Ajouter manuellement
+            </button>
           </div>
+
+          {manualOpen ? (
+            <div style={{ marginTop: 12, padding: 12, border: "1px solid #e2e8f0", borderRadius: 12, display: "grid", gap: 8 }}>
+              <p style={{ margin: 0, fontWeight: 700, color: "#0f172a" }}>
+                Ajouter une personne sans téléphone
+              </p>
+              <input value={manualNom} onChange={(e) => setManualNom(e.target.value)} placeholder="Nom" style={manualInput} />
+              <input value={manualPostnom} onChange={(e) => setManualPostnom(e.target.value)} placeholder="Postnom" style={manualInput} />
+              <input value={manualPrenom} onChange={(e) => setManualPrenom(e.target.value)} placeholder="Prénom" style={manualInput} />
+              <input value={manualEglise} onChange={(e) => setManualEglise(e.target.value)} placeholder="Église" style={manualInput} />
+              <input value={manualQuartier} onChange={(e) => setManualQuartier(e.target.value)} placeholder="Quartier" style={manualInput} />
+              <input value={manualTelephone} onChange={(e) => setManualTelephone(e.target.value)} placeholder="Téléphone (facultatif)" style={manualInput} />
+              {manualMessage ? (
+                <p style={{ margin: 0, color: "#b91c1c", fontSize: 14 }}>{manualMessage}</p>
+              ) : null}
+              <button
+                type="button"
+                onClick={addManual}
+                disabled={manualSaving}
+                style={{
+                  padding: 12,
+                  borderRadius: 10,
+                  border: "none",
+                  background: "#059669",
+                  color: "#fff",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {manualSaving ? "Ajout…" : "Enregistrer la présence"}
+              </button>
+            </div>
+          ) : null}
         </div>
 
         {attendanceMessage ? (
