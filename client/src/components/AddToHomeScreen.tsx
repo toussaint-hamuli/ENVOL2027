@@ -9,6 +9,7 @@ export default function AddToHomeScreen() {
   const [visible, setVisible] = useState(false);
   const [installEvent, setInstallEvent] = useState<InstallPromptEvent | null>(null);
   const [showHelp, setShowHelp] = useState(false);
+  const [installed, setInstalled] = useState(false);
 
   const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
   const isAndroid = /Android/i.test(navigator.userAgent);
@@ -17,7 +18,6 @@ export default function AddToHomeScreen() {
     (navigator as any).standalone === true;
 
   useEffect(() => {
-    if (localStorage.getItem("envol_install_bar_ferme") === "1") return;
     if (isStandalone) return;
 
     function surInstall(e: Event) {
@@ -26,22 +26,24 @@ export default function AddToHomeScreen() {
       setVisible(true);
     }
 
-    window.addEventListener("beforeinstallprompt", surInstall);
-
-    const estMobile = isAndroid || isIOS;
-    if (estMobile) {
-      const timer = setTimeout(() => setVisible(true), 2000);
-      return () => {
-        clearTimeout(timer);
-        window.removeEventListener("beforeinstallprompt", surInstall);
-      };
+    function surInstalled() {
+      setInstalled(true);
+      setVisible(false);
     }
 
-    return () => window.removeEventListener("beforeinstallprompt", surInstall);
+    window.addEventListener("beforeinstallprompt", surInstall);
+    window.addEventListener("appinstalled", surInstalled);
+
+    const timer = setTimeout(() => setVisible(true), 2000);
+
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("beforeinstallprompt", surInstall);
+      window.removeEventListener("appinstalled", surInstalled);
+    };
   }, []);
 
   function fermer() {
-    localStorage.setItem("envol_install_bar_ferme", "1");
     setVisible(false);
   }
 
@@ -59,6 +61,8 @@ export default function AddToHomeScreen() {
     window.location.hash = "#/admin-login";
     fermer();
   }
+
+  if (installed || isStandalone) return null;
 
   const closeBtn = (
     <button
