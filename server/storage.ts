@@ -1080,6 +1080,8 @@ return db.select().from(participants)
         a.date AS "activityDate",
         a.lieu AS "activityLieu",
         an.id AS "announcementId",
+        an.date AS "announcementStartDate",
+        an.end_date AS "announcementEndDate",
         COALESCE(a.title, an.title) AS "eventTitle",
         COALESCE(a.date::text, an.date::text) AS "eventDate",
         COALESCE(a.lieu, an.lieu) AS "eventLieu"
@@ -1341,6 +1343,13 @@ return db.select().from(participants)
     );
     const workersTotal = await count(workers);
 
+    const nowMs = Date.now();
+    const todayStr = new Date(nowMs).toLocaleDateString("en-CA", {
+      timeZone: "Africa/Lubumbashi",
+    });
+    const dayStartMs = new Date(`${todayStr}T00:00:00+02:00`).getTime();
+    const dayEndMs = dayStartMs + 24 * 60 * 60 * 1000;
+
     return {
       workers: workersTotal,
       contributions: await count(contributions),
@@ -1348,7 +1357,10 @@ return db.select().from(participants)
       activities: await count(activities),
       participants: await count(participants),
       tickets: await count(registrations),
-      attendance: await count(attendance),
+      attendance: await count(
+        attendance,
+        sql`${attendance.scannedAt} >= ${dayStartMs} AND ${attendance.scannedAt} < ${dayEndMs}`
+      ),
       suggestionsPending: await count(
         suggestions,
         eq(suggestions.status, "pending")
