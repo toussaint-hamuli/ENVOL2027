@@ -18,10 +18,11 @@ import MesBilletsPage from "@/pages/mes-billets";
 import OuvrierPage from "@/pages/ouvrier";
 import AdminLoginPage from "@/pages/admin-login";
 import ScanPage from "@/pages/scan";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 const AdminPage = lazy(() => import("@/pages/admin"));
 import NotFound from "@/pages/not-found";
 import AddToHomeScreen from "@/components/AddToHomeScreen";
+import SplashScreen from "@/components/SplashScreen";
 
 function PublicRoutes() {
   return (
@@ -47,10 +48,20 @@ function PublicRoutes() {
 }
 
 function App() {
+  const [showSplash, setShowSplash] = useState(
+    () => !sessionStorage.getItem("envol_splash_vu")
+  );
+
+  function fermerSplash() {
+    sessionStorage.setItem("envol_splash_vu", "1");
+    setShowSplash(false);
+  }
+
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
+        {showSplash && <SplashScreen onDone={fermerSplash} />}
         <AddToHomeScreen />
         <Router hook={useHashLocation}>
           <Switch>
