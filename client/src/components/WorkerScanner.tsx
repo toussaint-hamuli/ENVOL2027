@@ -102,6 +102,70 @@ export default function WorkerScanner({
     return data;
   }
 
+  const flushing = useRef(false);
+
+  function newClientId() {
+    return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+  }
+  function readQueue(): any[] {
+    try { return JSON.parse(localStorage.getItem("envol_manual_queue") || "[]"); } catch { return []; }
+  }
+  function writeQueue(q: any[]) {
+    localStorage.setItem("envol_manual_queue", JSON.stringify(q));
+  }
+  async function sendManual(payload: any): Promise<boolean> {
+    if (!navigator.onLine) {
+      writeQueue([...readQueue(), payload]);
+      return true;
+    }
+    try {
+      await api("/api/worker/attendance/manual", payload);
+      return false;
+    } catch (e) {
+      if (e instanceof TypeError) {
+        writeQueue([...readQueue(), payload]);
+        return true;
+      }
+      throw e;
+    }
+  }
+  async function flushQueue() {
+    if (flushing.current || !navigator.onLine) return;
+    const q = readQueue();
+    if (q.length === 0) return;
+    flushing.current = true;
+    let envoyes = 0;
+    const restant: any[] = [];
+    try {
+      for (let i = 0; i < q.length; i++) {
+        try {
+          await api("/api/worker/attendance/manual", q[i]);
+          envoyes++;
+        } catch (e) {
+          restant.push(...q.slice(i));
+          setManualMessage("Synchronisation en attente : " + (e instanceof Error ? e.message : "erreur"));
+          break;
+        }
+      }
+      writeQueue(restant);
+      if (envoyes > 0) {
+        setManualMessage(envoyes + " enregistrement(s) synchronisé(s).");
+        try { await loadAttendance(); } catch {}
+      }
+    } finally {
+      flushing.current = false;
+    }
+  }
+  useEffect(() => {
+    flushQueue();
+    window.addEventListener("online", flushQueue);
+    const t = setInterval(flushQueue, 30000);
+    return () => {
+      window.removeEventListener("online", flushQueue);
+      clearInterval(t);
+    };
+  }, [token]);
+
   async function addManual() {
     setManualMessage("");
     if (!attendanceActivityId) {
@@ -115,14 +179,16 @@ export default function WorkerScanner({
     }
     setManualSaving(true);
     try {
-      await api("/api/worker/attendance/manual", {
+      const clientId = newClientId();
+      const queued = await sendManual({
+        clientId,
         eventId: Number(attendanceActivityId),
         nom: manualNom,
         postnom: manualPostnom,
         prenom: manualPrenom,
         eglise: manualEglise,
         quartier: manualQuartier,
-        telephone: manualTelephone,
+        telephone: manualTelephone.trim() || "MANUEL-" + clientId,
       });
       setManualNom("");
       setManualPostnom("");
@@ -130,7 +196,12 @@ export default function WorkerScanner({
       setManualEglise("");
       setManualQuartier("");
       setManualTelephone("");
-      setManualMessage("Présence enregistrée.");
+      setManualMessage(
+        queued
+          ? "Hors ligne : enregistré sur le téléphone (" + readQueue().length + " en attente). Envoi automatique au retour du réseau."
+          : "Présence enregistrée."
+      );
+      if (queued) return;
       await loadAttendance();
     } catch (error) {
       setManualMessage(error instanceof Error ? error.message : "Ajout impossible.");

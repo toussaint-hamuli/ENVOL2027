@@ -1768,7 +1768,10 @@ app.post("/api/ouvriers/deconnexion", async (req, res) => {
 
         const worker = (req as any).worker;
         const deviceId = "manuel-" + (worker?.id ?? 0);
-        const syncId = "manuel-" + registration.id + "-" + Date.now();
+        const clientId = String(req.body?.clientId || "").trim().slice(0, 64);
+        const syncId = clientId
+          ? "manuel-" + clientId
+          : "manuel-" + registration.id + "-" + Date.now();
 
         try {
           await storage.recordScan({
